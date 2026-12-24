@@ -7,12 +7,13 @@ from io import BytesIO
 from typing import List
 from collections import Counter
 from concurrent.futures import ThreadPoolExecutor
+from functools import lru_cache
 from fastapi import APIRouter, Depends, HTTPException, status, UploadFile, File, Query
 from fastapi.responses import FileResponse, Response
 from sqlalchemy.orm import Session
 from sqlalchemy import func
 from PIL import Image
-from rembg import remove
+from rembg import new_session, remove
 from sklearn.cluster import KMeans
 import numpy as np
 from app.database import get_db
@@ -40,6 +41,12 @@ IMAGE_HEADERS = {
     "X-Content-Type-Options": "nosniff",
     "Content-Security-Policy": "default-src 'none'; sandbox",  # an upload can never run as a page
 }
+
+
+@lru_cache(maxsize=1)
+def background_model():
+    # Named, because rembg's default changes between versions. The Dockerfile bakes this one in.
+    return new_session("u2net")
 
 
 def get_own_sock(sock_id: int, user: User, db: Session) -> Sock:
@@ -188,7 +195,7 @@ def process_background_removal(sock_id: int, file_path: str, upload_dir: str):
         # Create background-removed version
         with open(file_path, "rb") as img_file:
             input_image = Image.open(img_file)
-            output_image = remove(input_image)
+            output_image = remove(input_image, session=background_model())
             
             # Crop the image to the bounding box of non-transparent pixels
             bbox = output_image.getbbox()

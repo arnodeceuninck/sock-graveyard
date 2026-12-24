@@ -10,7 +10,9 @@ import pytest
 tmp = tempfile.mkdtemp()
 os.environ.update(DATABASE_URL=f"sqlite:///{tmp}/test.db", UPLOAD_DIR=f"{tmp}/uploads", ENABLE_TRACING="false")
 
-sys.modules["rembg"] = types.SimpleNamespace(remove=lambda image: image.convert("RGBA"))
+sys.modules["rembg"] = types.SimpleNamespace(
+    new_session=lambda name: name, remove=lambda image, session: image.convert("RGBA")
+)
 
 
 class FakeEmbeddingService:
