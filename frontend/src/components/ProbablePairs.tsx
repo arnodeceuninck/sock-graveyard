@@ -9,6 +9,8 @@ import { Alert } from '../utils/alert';
 
 const CARD_WIDTH = 272;
 const GUTTER = 36;
+// Few enough to keep the graves within reach; the next ones move up after an answer
+const STACKED = 3;
 /** What the column takes from the graves, on top of the page's own edge */
 export const PANEL_WIDTH = CARD_WIDTH + GUTTER * 2;
 
@@ -17,7 +19,7 @@ interface ProbablePairsProps {
   latest: Match | null; // reunited just now
   token: string;
   edge: number; // space to the side of the page
-  beside: boolean; // a column next to the graves, instead of a strip above them
+  beside: boolean; // a column next to the graves, instead of a short list above them
   onReunited: (pair: SuggestedPair, match: Match) => void;
   onRejected: (pair: SuggestedPair) => void;
   onVisit: (matchId: number) => void;
@@ -44,18 +46,12 @@ export default function ProbablePairs({ pairs, latest, token, edge, beside, onRe
     }
   };
 
-  const cards = pairs.map((pair) => (
-    <View key={`${pair.sock1.id}-${pair.sock2.id}`} style={beside ? styles.row : styles.card}>
-      <Clothesline sockIds={[pair.sock1.id, pair.sock2.id]} token={token} size={beside ? 118 : 104} />
-      <Body style={styles.names}>
-        No. {pair.sock1.user_sequence_id} and No. {pair.sock2.user_sequence_id}, {Math.round(pair.similarity * 100)}% alike
-      </Body>
-      <View style={styles.choices}>
-        <Button label="Reunite" onPress={() => answer(pair, true)} disabled={busy} style={styles.reunite} />
-        <TextButton label="Not a pair" onPress={() => answer(pair, false)} disabled={busy} />
-      </View>
-    </View>
-  ));
+  const choices = (pair: SuggestedPair) => (
+    <>
+      <Button label="Reunite" onPress={() => answer(pair, true)} disabled={busy} style={styles.reunite} />
+      <TextButton label="Not a pair" onPress={() => answer(pair, false)} disabled={busy} />
+    </>
+  );
 
   const intro = (
     <View style={{ paddingHorizontal: beside ? 0 : edge }}>
@@ -75,18 +71,35 @@ export default function ProbablePairs({ pairs, latest, token, edge, beside, onRe
     return (
       <ScrollView style={[styles.column, { width: GUTTER + CARD_WIDTH + edge }]} contentContainerStyle={styles.columnContent}>
         {intro}
-        {cards}
+        {pairs.map((pair) => (
+          <View key={`${pair.sock1.id}-${pair.sock2.id}`} style={styles.card}>
+            <Clothesline sockIds={[pair.sock1.id, pair.sock2.id]} token={token} size={118} />
+            <Body style={styles.names}>
+              No. {pair.sock1.user_sequence_id} and No. {pair.sock2.user_sequence_id}, {Math.round(pair.similarity * 100)}% alike
+            </Body>
+            <View style={styles.choices}>{choices(pair)}</View>
+          </View>
+        ))}
       </ScrollView>
     );
   }
   return (
-    <View style={styles.strip}>
+    <View style={styles.stack}>
       {intro}
-      {pairs.length > 0 && (
-        <ScrollView horizontal contentContainerStyle={[styles.stripContent, { paddingHorizontal: edge }]}>
-          {cards}
-        </ScrollView>
-      )}
+      {pairs.slice(0, STACKED).map((pair) => (
+        <View key={`${pair.sock1.id}-${pair.sock2.id}`} style={[styles.row, { paddingHorizontal: edge }]}>
+          <View style={styles.rowLine}>
+            <Clothesline sockIds={[pair.sock1.id, pair.sock2.id]} token={token} size={80} />
+          </View>
+          <View style={styles.rowWords}>
+            <Body style={styles.rowNames}>
+              No. {pair.sock1.user_sequence_id} and {pair.sock2.user_sequence_id}
+            </Body>
+            <Body>{Math.round(pair.similarity * 100)}% alike</Body>
+            {choices(pair)}
+          </View>
+        </View>
+      ))}
     </View>
   );
 }
@@ -103,24 +116,33 @@ const styles = StyleSheet.create({
     paddingBottom: 40,
     width: GUTTER + CARD_WIDTH,
   },
-  strip: {
-    marginTop: 32,
-  },
-  stripContent: {
-    gap: 28,
+  stack: {
+    marginTop: 40,
+    marginBottom: 48,
   },
   hint: {
     paddingVertical: 4,
   },
-  row: {
+  card: {
     width: CARD_WIDTH,
     marginTop: 20,
     marginBottom: 16,
   },
-  card: {
-    width: CARD_WIDTH - 24,
-    marginTop: 12,
-    marginBottom: 8,
+  row: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 20,
+    marginTop: 24,
+  },
+  rowLine: {
+    width: 184,
+  },
+  rowWords: {
+    flex: 1,
+  },
+  rowNames: {
+    fontWeight: '600',
+    color: theme.colors.text,
   },
   names: {
     marginTop: 10,
@@ -134,6 +156,7 @@ const styles = StyleSheet.create({
     gap: 18,
   },
   reunite: {
+    marginTop: 4,
     paddingTop: 6,
     paddingBottom: 8,
     paddingHorizontal: 16,

@@ -105,6 +105,11 @@ export default function SocksScreen({ navigation }: any) {
       </View>
       {!beside && panel}
       <Hill />
+      {!beside && panel && socks.length > 0 && (
+        <View style={[styles.row, listPadding]}>
+          <Title small>Single socks</Title>
+        </View>
+      )}
       {state === 'ready' && socks.length === 0 && (
         <View style={[styles.row, listPadding]}>
           <Stone width={Math.min(200, available / 2)} />
