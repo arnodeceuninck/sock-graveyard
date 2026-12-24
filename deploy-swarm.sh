@@ -7,10 +7,9 @@ echo "🚀 Starting high-availability deployment with Docker Swarm..."
 echo "📥 Pulling latest code..."
 git pull
 
-echo "🏷️ Keeping the current images for a rollback..."
-for name in backend frontend; do
-  docker tag sock-graveyard-$name:latest sock-graveyard-$name:previous 2>/dev/null || true
-done
+# One tag per commit: Swarm only replaces a container when the image name changes,
+# and a rollback then really returns to the previous version
+export TAG=$(git rev-parse --short HEAD)
 
 echo "🔨 Building new images..."
 docker compose build --pull

@@ -34,7 +34,7 @@ services:
       endpoint_mode: dnsrr
 
   backend:
-    image: sock-graveyard-backend:latest
+    image: sock-graveyard-backend:${TAG:-latest}
     build: ./backend
     restart: always
     volumes:
@@ -80,7 +80,7 @@ services:
         delay: 10s
 
   frontend:
-    image: sock-graveyard-frontend:latest
+    image: sock-graveyard-frontend:${TAG:-latest}
     build: ./frontend
     restart: always
     networks:
