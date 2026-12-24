@@ -231,7 +231,12 @@ def process_background_removal(sock_id: int):
 
 
 def finish_unprocessed_socks():
-    """Pick up socks from before a feature existed, or that were interrupted by a restart."""
+    """
+    Pick up socks from before a feature existed, or that were interrupted by a restart.
+    
+    Not done when the app starts: Swarm restarts an app that is slow to answer, which would start the
+    same heavy work again, next to the previous attempt. Run it by hand with `python -m app.finish_socks`.
+    """
     db = SessionLocal()
     try:
         unfinished = db.query(Sock.id).filter(or_(
@@ -241,7 +246,7 @@ def finish_unprocessed_socks():
     finally:
         db.close()
     for (sock_id,) in unfinished:
-        background_removal.submit(process_background_removal, sock_id)
+        process_background_removal(sock_id)
 
 
 def sock_response(sock: Sock) -> dict:

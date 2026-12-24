@@ -71,7 +71,6 @@ def test_turning_and_finishing_old_socks(client, signup):
     db.commit()
     assert not get(sock)["is_processing_complete"]
     finish_unprocessed_socks()
-    wait()
     assert get(sock)["is_processing_complete"] and get(sock)["cutout_angle"] is not None
 
     def image(**extra):

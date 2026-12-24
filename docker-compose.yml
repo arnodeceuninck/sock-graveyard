@@ -65,6 +65,11 @@ services:
       start_period: 180s
     deploy:
       replicas: 1
+      # Whatever happens in here, the other sites on the server keep running
+      resources:
+        limits:
+          cpus: "2"
+          memory: 1800M
       endpoint_mode: dnsrr
       update_config:
         parallelism: 1
