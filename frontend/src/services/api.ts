@@ -2,7 +2,7 @@ import axios from 'axios';
 import * as SecureStore from 'expo-secure-store';
 import { Platform } from 'react-native';
 import { API_BASE_URL } from '../config';
-import { User, Sock, SockMatch, LoginRequest, RegisterRequest, AuthResponse, MatchCreate, Match } from '../types';
+import { User, Sock, SockMatch, LoginRequest, RegisterRequest, AuthResponse, MatchCreate, Match, SuggestedPair } from '../types';
 
 const api = axios.create({
   baseURL: API_BASE_URL,
@@ -392,6 +392,17 @@ export const matchesAPI = {
   list: async (): Promise<Match[]> => {
     const response = await api.get<Match[]>('/matches');
     return response.data;
+  },
+
+  /** Singles that probably belong together, most alike first */
+  suggestions: async (): Promise<SuggestedPair[]> => {
+    const response = await api.get<SuggestedPair[]>('/matches/suggestions');
+    return response.data;
+  },
+
+  /** These two are not a pair: don't suggest them again */
+  reject: async (data: MatchCreate): Promise<void> => {
+    await api.post('/matches/suggestions/reject', data);
   },
 
   get: async (matchId: number): Promise<Match> => {

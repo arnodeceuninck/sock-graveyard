@@ -1,24 +1,38 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { FlatList, Pressable, RefreshControl, StyleSheet, View, useWindowDimensions } from 'react-native';
 import { useFocusEffect } from '@react-navigation/native';
+import ProbablePairs, { PANEL_WIDTH } from '../components/ProbablePairs';
 import { Body, Button, Hill, Loading, SockPicture, Stone, Title, alcoveSize, pageEdge } from '../components/ui';
 import { useImageToken } from '../hooks/useImageToken';
-import { socksAPI } from '../services/api';
-import { Sock } from '../types';
+import { matchesAPI, socksAPI } from '../services/api';
+import { Match, Sock, SuggestedPair } from '../types';
 import { theme } from '../theme';
 import { formatDate, isRecent } from '../utils/dates';
 
 export default function SocksScreen({ navigation }: any) {
   const [socks, setSocks] = useState<Sock[]>([]);
+  const [pairs, setPairs] = useState<SuggestedPair[]>([]);
+  const [latest, setLatest] = useState<Match | null>(null); // the pair that was reunited just now
   const [state, setState] = useState<'loading' | 'ready' | 'failed'>('loading');
   const [refreshing, setRefreshing] = useState(false);
   const token = useImageToken();
   const { width } = useWindowDimensions();
   const timer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
 
+  const loadPairs = async () => {
+    try {
+      setPairs(await matchesAPI.suggestions());
+    } catch (error) {
+      // The graveyard works fine without suggestions
+      console.warn('Could not load suggestions:', error);
+    }
+  };
+
   const load = async () => {
     try {
-      setSocks(await socksAPI.list());
+      // Together, so that the page doesn't shift when the suggestions arrive
+      const [list] = await Promise.all([socksAPI.list(), loadPairs()]);
+      setSocks(list);
       setState('ready');
     } catch (error) {
       console.error('Failed to load socks:', error);
@@ -30,6 +44,7 @@ export default function SocksScreen({ navigation }: any) {
 
   useFocusEffect(
     useCallback(() => {
+      setLatest(null);
       load();
     }, [])
   );
@@ -47,14 +62,33 @@ export default function SocksScreen({ navigation }: any) {
   }
 
   const edge = pageEdge(width);
-  const available = width - edge * 2;
+  const beside = width >= 1000;
+  const panel = pairs.length === 0 && !latest ? null : (
+    <ProbablePairs
+      pairs={pairs}
+      latest={latest}
+      token={token}
+      edge={edge}
+      beside={beside}
+      onReunited={(pair, match) => {
+        setLatest(match);
+        const gone = [pair.sock1.id, pair.sock2.id];
+        setSocks((current) => current.filter((sock) => !gone.includes(sock.id)));
+        loadPairs();
+      }}
+      onRejected={() => loadPairs()}
+      onVisit={(matchId) => navigation.navigate('MatchDetail', { matchId })}
+    />
+  );
+  const listPadding = { paddingLeft: edge, paddingRight: beside && panel ? 36 : edge };
+  const available = width - edge * 2 - (beside && panel ? PANEL_WIDTH : 0);
   const columns = Math.min(6, Math.max(3, Math.floor(available / 180)));
   const gap = width < 720 ? 8 : 20;
   const stone = Math.floor((available - gap * (columns - 1)) / columns);
 
   const header = (
     <View>
-      <View style={[styles.sky, { paddingHorizontal: edge }]}>
+      <View style={[styles.sky, listPadding]}>
         <Title>{state === 'failed' ? 'The gate is stuck' : socks.length ? 'Your graveyard' : 'Nobody lies here yet'}</Title>
         <Body style={styles.intro}>
           {state === 'failed'
@@ -69,16 +103,17 @@ export default function SocksScreen({ navigation }: any) {
           <Button label="Bury a sock" onPress={() => navigation.navigate('Upload')} />
         )}
       </View>
+      {!beside && panel}
       <Hill />
       {state === 'ready' && socks.length === 0 && (
-        <View style={[styles.row, { paddingHorizontal: edge }]}>
+        <View style={[styles.row, listPadding]}>
           <Stone width={Math.min(200, available / 2)} />
         </View>
       )}
     </View>
   );
 
-  return (
+  const graves = (
     <FlatList
       style={styles.page}
       contentContainerStyle={styles.list}
@@ -86,7 +121,7 @@ export default function SocksScreen({ navigation }: any) {
       key={columns}
       numColumns={columns}
       keyExtractor={(sock) => String(sock.id)}
-      columnWrapperStyle={[styles.row, { gap, paddingHorizontal: edge }]}
+      columnWrapperStyle={[styles.row, { gap }, listPadding]}
       ListHeaderComponent={header}
       ListFooterComponent={<View style={styles.grass} />}
       ListFooterComponentStyle={styles.grass}
@@ -111,9 +146,21 @@ export default function SocksScreen({ navigation }: any) {
       )}
     />
   );
+
+  return (
+    <View style={styles.columns}>
+      {graves}
+      {beside && panel}
+    </View>
+  );
 }
 
 const styles = StyleSheet.create({
+  columns: {
+    flex: 1,
+    flexDirection: 'row',
+    backgroundColor: theme.colors.background,
+  },
   page: {
     flex: 1,
     backgroundColor: theme.colors.background,

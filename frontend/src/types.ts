@@ -38,6 +38,17 @@ export interface AuthResponse {
   token_type: string;
 }
 
+export interface SuggestedSock {
+  id: number;
+  user_sequence_id: number;
+}
+
+export interface SuggestedPair {
+  sock1: SuggestedSock;
+  sock2: SuggestedSock;
+  similarity: number;
+}
+
 export interface MatchCreate {
   sock1_id: number;
   sock2_id: number;

@@ -1,13 +1,15 @@
 import os
-from fastapi import APIRouter, Depends, HTTPException, status
+from typing import List
+from fastapi import APIRouter, Depends, HTTPException, Query, status
 from sqlalchemy.orm import Session
 from sqlalchemy import func
 from app.database import get_db
 from app.models import User, Sock, Match
-from app.schemas import MatchCreate, MatchResponse
+from app.schemas import MatchCreate, MatchResponse, SuggestedPair
 from app.auth import get_current_user
 from app.images import delete_sock_images
 from app.logging_config import setup_logging, log_with_context
+from app.suggestions import forget_rejection, reject_pair, suggest_pairs
 
 router = APIRouter(prefix="/matches", tags=["matches"])
 logger = setup_logging(service_name="matches", level="INFO")
@@ -54,6 +56,39 @@ def get_matches(
             })
     
     return user_matches
+
+
+@router.get("/suggestions", response_model=List[SuggestedPair])
+def get_suggestions(
+    limit: int = Query(12, ge=1, le=50),
+    current_user: User = Depends(get_current_user),
+    db: Session = Depends(get_db)
+):
+    """Single socks that probably belong together, most alike first."""
+    return [
+        {"sock1": first, "sock2": second, "similarity": similarity}
+        for first, second, similarity in suggest_pairs(db, current_user, limit)
+    ]
+
+
+@router.post("/suggestions/reject", status_code=status.HTTP_204_NO_CONTENT)
+def reject_suggestion(
+    pair: MatchCreate,
+    current_user: User = Depends(get_current_user),
+    db: Session = Depends(get_db)
+):
+    """Say that two socks don't belong together, so that they are not suggested again."""
+    socks = db.query(Sock).filter(
+        Sock.id.in_([pair.sock1_id, pair.sock2_id]),
+        Sock.owner_id == current_user.id
+    ).all()
+    if len(socks) != 2:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail="One or both socks not found"
+        )
+    reject_pair(db, current_user, *socks)
+    db.commit()
 
 
 @router.get("/{match_id}", response_model=MatchResponse)
@@ -163,6 +198,7 @@ def create_match(
     sock2.is_matched = True
     
     db.add(new_match)
+    forget_rejection(db, sock1, sock2)
     db.commit()
     db.refresh(new_match)
     # Ensure relationships are loaded
@@ -214,6 +250,8 @@ def delete_match(
         # Decouple: just break the match and mark socks as unmatched
         match.sock1.is_matched = False
         match.sock2.is_matched = False
+        # Otherwise they would be suggested again right away
+        reject_pair(db, current_user, match.sock1, match.sock2)
         db.delete(match)
         db.commit()
         log_with_context(logger, "info", "Match decoupled successfully",

@@ -40,6 +40,12 @@ export default function SimilarSocksList({ matches, sourceSockId, token, onSockP
     }
   };
 
+  const rejectCandidate = () => {
+    // Only keeps it out of the suggestions, so there's no need to wait or to bother anyone if it fails
+    matchesAPI.reject({ sock1_id: sourceSockId, sock2_id: candidate! }).catch(console.warn);
+    setCandidate(null);
+  };
+
   return (
     <View>
       <Title small>Is one of these its other half?</Title>
@@ -72,7 +78,7 @@ export default function SimilarSocksList({ matches, sourceSockId, token, onSockP
             <Title small style={styles.question}>Do these belong together?</Title>
             <View style={styles.choices}>
               <Button label={isSaving ? 'Reuniting...' : 'Reunite them'} onPress={reunite} disabled={isSaving} />
-              <Button label="Not a pair" kind="outline" onPress={() => setCandidate(null)} disabled={isSaving} />
+              <Button label="Not a pair" kind="outline" onPress={rejectCandidate} disabled={isSaving} />
             </View>
             <TextButton
               label="Visit the buried one first"

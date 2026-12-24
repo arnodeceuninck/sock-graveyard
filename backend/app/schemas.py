@@ -52,6 +52,20 @@ class MatchCreate(BaseModel):
     sock2_id: int
 
 
+class SuggestedSock(BaseModel):
+    id: int
+    user_sequence_id: int
+    
+    class Config:
+        from_attributes = True
+
+
+class SuggestedPair(BaseModel):
+    sock1: SuggestedSock
+    sock2: SuggestedSock
+    similarity: float
+
+
 class MatchResponse(BaseModel):
     id: int
     user_sequence_id: int

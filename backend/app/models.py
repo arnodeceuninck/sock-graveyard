@@ -59,6 +59,16 @@ class Match(Base):
     sock2 = relationship("Sock", foreign_keys=[sock2_id], back_populates="matches_as_sock2")
 
 
+class RejectedPair(Base):
+    """Two socks that their owner said don't belong together, so they are not suggested again."""
+    __tablename__ = "rejected_pairs"
+    
+    # The lower sock id always comes first
+    sock1_id = Column(Integer, ForeignKey("socks.id", ondelete="CASCADE"), primary_key=True)
+    sock2_id = Column(Integer, ForeignKey("socks.id", ondelete="CASCADE"), primary_key=True)
+    user_id = Column(Integer, ForeignKey("users.id", ondelete="CASCADE"), nullable=False, index=True)
+
+
 class RefreshToken(Base):
     __tablename__ = "refresh_tokens"
     
