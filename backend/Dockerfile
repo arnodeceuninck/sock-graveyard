@@ -10,7 +10,7 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
 
 # Copy requirements and install Python dependencies
 COPY requirements.txt .
-RUN pip install --no-cache-dir --extra-index-url https://download.pytorch.org/whl/cpu -r requirements.txt
+RUN pip install --no-cache-dir -r requirements.txt
 
 # Bake the models in, so that a new container doesn't have to download them on its first upload
 ENV TORCH_HOME=/opt/models/torch U2NET_HOME=/opt/models/u2net NUMBA_CACHE_DIR=/tmp/numba
