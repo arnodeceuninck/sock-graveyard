@@ -13,6 +13,8 @@ export interface Sock {
   is_matched: boolean;
   created_at: string;
   color_palette?: string | null;  // JSON array of hex color codes
+  has_cutout?: boolean;  // False when the sock could not be told apart from its background
+  cutout_angle?: number | null;
   is_processing_complete?: boolean;  // Whether background removal and color extraction is complete
 }
 

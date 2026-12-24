@@ -34,6 +34,7 @@ class Sock(Base):
     image_path = Column(String, nullable=False)
     image_no_bg_path = Column(String, nullable=True)  # Path to image with background removed
     color_palette = Column(String, nullable=True)  # JSON array of hex color codes
+    cutout_angle = Column(Integer, nullable=True)  # Degrees counterclockwise that put the cuff on top
     embedding = Column(LargeBinary, nullable=False)  # Stored as bytes
     is_matched = Column(Boolean, default=False)
     created_at = Column(DateTime, default=datetime.utcnow)

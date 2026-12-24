@@ -373,9 +373,16 @@ export const socksAPI = {
   },
 
   // Get background-removed image URL with authentication token
-  // The sock without its background, small enough to show many at once unless asked otherwise
-  getCutoutUrl: (sockId: number, token: string, full: boolean = false): string =>
-    `${API_BASE_URL}/singles/${sockId}/image-no-bg?token=${encodeURIComponent(token)}${full ? '' : '&thumbnail=true'}`,
+  // The sock without its background, hanging from its cuff.
+  // With the angle in the address, a sock that was just turned is not shown from memory.
+  getCutoutUrl: (sockId: number, token: string, angle?: number | null): string =>
+    `${API_BASE_URL}/singles/${sockId}/image-no-bg?token=${encodeURIComponent(token)}&thumbnail=true&upright=${angle ?? ''}`,
+
+  /** A quarter turn clockwise */
+  turn: async (sockId: number): Promise<Sock> => {
+    const response = await api.post<Sock>(`/singles/${sockId}/turn`);
+    return response.data;
+  },
 
   delete: async (sockId: number): Promise<void> => {
     await api.delete(`/singles/${sockId}`);

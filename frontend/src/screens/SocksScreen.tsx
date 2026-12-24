@@ -142,7 +142,7 @@ export default function SocksScreen({ navigation }: any) {
         >
           <Stone width={stone} inscription={`No. ${item.user_sequence_id}`}>
             <SockPicture
-              cutout={item.is_processing_complete === false ? undefined : socksAPI.getCutoutUrl(item.id, token)}
+              cutout={item.has_cutout ? socksAPI.getCutoutUrl(item.id, token, item.cutout_angle) : undefined}
               photo={socksAPI.getImageUrl(item.id, token, true)}
               {...alcoveSize(stone)}
             />

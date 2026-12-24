@@ -14,8 +14,8 @@ COPY . .
 # Set production environment
 ENV NODE_ENV=production
 
-# Export web build
-RUN npx expo export --platform web
+# Export web build. One worker: a build that takes all cores starves the sites on the same server
+RUN npx expo export --platform web --max-workers 1
 
 # Production stage with nginx
 FROM nginx:alpine

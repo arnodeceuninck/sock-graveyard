@@ -1,3 +1,4 @@
+from contextlib import asynccontextmanager
 from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 from opentelemetry import trace
@@ -43,7 +44,14 @@ if settings.enable_tracing:
 Base.metadata.create_all(bind=engine)
 
 # Create FastAPI app
+@asynccontextmanager
+async def lifespan(_app: FastAPI):
+    singles.finish_unprocessed_socks()
+    yield
+
+
 app = FastAPI(
+    lifespan=lifespan,
     title="Sock Graveyard API",
     description="A minimal API for matching lost socks",
     version="1.0.0",

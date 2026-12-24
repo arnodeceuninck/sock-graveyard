@@ -6,12 +6,20 @@ import types
 
 import numpy as np
 import pytest
+from PIL import Image
 
 tmp = tempfile.mkdtemp()
 os.environ.update(DATABASE_URL=f"sqlite:///{tmp}/test.db", UPLOAD_DIR=f"{tmp}/uploads", ENABLE_TRACING="false")
 
+def cut_out(image):
+    """Everything that is not white"""
+    pixels = np.array(image.convert("RGBA"))
+    pixels[..., 3] = np.where(pixels[..., :3].min(axis=-1) < 200, 255, 0)
+    return Image.fromarray(pixels)
+
+
 sys.modules["rembg"] = types.SimpleNamespace(
-    new_session=lambda name: name, remove=lambda image, session: image.convert("RGBA")
+    new_session=lambda name: name, remove=lambda image, session: cut_out(image)
 )
 
 

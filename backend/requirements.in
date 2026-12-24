@@ -20,6 +20,8 @@ rembg[cpu]
 google-auth
 requests
 scikit-learn
+scikit-image
+scipy
 opentelemetry-sdk
 opentelemetry-exporter-otlp
 opentelemetry-instrumentation-fastapi

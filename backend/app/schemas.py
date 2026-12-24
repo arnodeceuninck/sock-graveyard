@@ -34,6 +34,8 @@ class SockResponse(BaseModel):
     created_at: datetime
     color_palette: Optional[str] = None  # JSON array of hex color codes
     is_processing_complete: bool = False  # Whether background removal and color extraction is complete
+    has_cutout: bool = False  # False when the sock could not be told apart from its background
+    cutout_angle: Optional[int] = None
     
     class Config:
         from_attributes = True

@@ -1,4 +1,5 @@
 """Reading, cleaning and removing sock photos."""
+import glob
 import os
 import uuid
 import warnings
@@ -7,6 +8,7 @@ from io import BytesIO
 from PIL import Image, ImageOps
 
 from app.config import get_settings
+from app.cutouts import present
 from app.logging_config import setup_logging, log_error
 
 settings = get_settings()
@@ -52,28 +54,35 @@ def save_clean(image: Image.Image, path: str) -> None:
         image.save(path, "JPEG", quality=92)
 
 
-def cutout_thumbnail(path: str) -> str:
-    """Path of a small version of a cut-out sock, made the first time it is asked for."""
-    small = f"{os.path.splitext(path)[0]}_small.webp"
+def _thumbnail_path(cutout_path: str, angle: int) -> str:
+    return f"{os.path.splitext(cutout_path)[0]}_upright_{angle}.webp"
+
+
+def cutout_thumbnail(sock) -> str:
+    """Path of a small cut-out sock that hangs from its cuff, made the first time it is asked for."""
+    angle = sock.cutout_angle or 0
+    small = _thumbnail_path(sock.image_no_bg_path, angle)
     if not os.path.exists(small):
         # Written under its own name first, so that nobody is ever served half a file
         partial = f"{small}.{uuid.uuid4().hex}"
-        with Image.open(path) as image:
-            image = image.convert("RGBA")
-            image.thumbnail((480, 480), Image.Resampling.LANCZOS)
-            image.save(partial, "WEBP", quality=82)
+        with Image.open(sock.image_no_bg_path) as cutout:
+            present(cutout, angle, 480).save(partial, "WEBP", quality=82)
         os.replace(partial, small)
     return small
 
 
+def delete_cutout_thumbnails(cutout_path: str) -> None:
+    for path in glob.glob(f"{glob.escape(os.path.splitext(cutout_path)[0])}_*.webp"):
+        os.remove(path)
+
+
 def delete_sock_images(sock) -> None:
     """Remove every file that belongs to a sock."""
-    paths = [sock.image_path, sock.image_no_bg_path]
-    if sock.image_no_bg_path:
-        paths.append(f"{os.path.splitext(sock.image_no_bg_path)[0]}_small.webp")
-    for path in paths:
-        if path and os.path.exists(path):
-            try:
+    try:
+        for path in (sock.image_path, sock.image_no_bg_path):
+            if path and os.path.exists(path):
                 os.remove(path)
-            except OSError as exc:
-                log_error(logger, "Failed to delete image file", exc=exc, sock_id=sock.id, event="image_delete_error")
+        if sock.image_no_bg_path:
+            delete_cutout_thumbnails(sock.image_no_bg_path)
+    except OSError as exc:
+        log_error(logger, "Failed to delete image file", exc=exc, sock_id=sock.id, event="image_delete_error")

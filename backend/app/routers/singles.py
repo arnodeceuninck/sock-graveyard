@@ -8,19 +8,20 @@ from typing import List
 from collections import Counter
 from concurrent.futures import ThreadPoolExecutor
 from functools import lru_cache
-from fastapi import APIRouter, Depends, HTTPException, status, UploadFile, File, Query
+from fastapi import APIRouter, Depends, HTTPException, status, UploadFile, File, Query, Request
 from fastapi.responses import FileResponse, Response
 from sqlalchemy.orm import Session
-from sqlalchemy import func
+from sqlalchemy import and_, func, or_
 from PIL import Image
 from rembg import new_session, remove
 from sklearn.cluster import KMeans
 import numpy as np
-from app.database import get_db
+from app.database import SessionLocal, get_db
 from app.models import User, Sock, Match
 from app.schemas import SockResponse, SockMatch, MatchCreate, MatchResponse
 from app.auth import get_current_user, get_image_user
-from app.images import InvalidImage, clean_image, cutout_thumbnail, delete_sock_images, save_clean
+from app.cutouts import is_usable, upright_angle
+from app.images import InvalidImage, clean_image, cutout_thumbnail, delete_cutout_thumbnails, delete_sock_images, save_clean
 from app.embedding import get_embedding_service, EmbeddingService
 from app.config import get_settings
 from app.logging_config import setup_logging, log_with_context, log_error
@@ -184,53 +185,77 @@ def extract_color_palette(image: Image.Image, num_colors: int = 5) -> List[str]:
         return []
 
 
-def process_background_removal(sock_id: int, file_path: str, upload_dir: str):
-    """Background task to remove background from uploaded sock image."""
+def process_background_removal(sock_id: int):
+    """Cut a sock out of its photo, find out which way up it goes and pick its colours."""
     start_time = time.time()
+    db = SessionLocal()
     try:
-        # Generate filename for background-removed version
-        unique_filename_no_bg = f"{uuid.uuid4()}_no_bg.png"
-        file_path_no_bg = os.path.join(upload_dir, unique_filename_no_bg)
+        sock = db.query(Sock).filter(Sock.id == sock_id).first()
+        if not sock:
+            return
         
-        # Create background-removed version
-        with open(file_path, "rb") as img_file:
-            input_image = Image.open(img_file)
-            output_image = remove(input_image, session=background_model())
-            
-            # Crop the image to the bounding box of non-transparent pixels
-            bbox = output_image.getbbox()
-            if bbox:
-                output_image = output_image.crop(bbox)
-            
-            output_image.save(file_path_no_bg, "PNG")
+        if sock.image_no_bg_path and os.path.exists(sock.image_no_bg_path):
+            cutout = Image.open(sock.image_no_bg_path).convert("RGBA")
+        else:
+            with Image.open(sock.image_path) as photo:
+                cutout = remove(photo.convert("RGB"), session=background_model())
         
-        # Extract color palette from the background-removed image
-        color_palette = extract_color_palette(output_image, num_colors=5)
-        color_palette_json = json.dumps(color_palette) if color_palette else None
+        if is_usable(cutout):
+            if not sock.image_no_bg_path:
+                cutout = cutout.crop(cutout.getbbox())
+                path = os.path.join(settings.upload_dir, f"{uuid.uuid4()}_no_bg.png")
+                cutout.save(path, "PNG")
+                sock.image_no_bg_path = path
+            sock.cutout_angle = upright_angle(cutout)
+            sock.color_palette = json.dumps(extract_color_palette(cutout, num_colors=5))
+        else:
+            # The photo says more than what is left of the sock
+            sock.image_no_bg_path = None
+            sock.color_palette = "[]"
+        db.commit()
         
-        # Update the database with the background-removed image path and color palette
-        from app.database import SessionLocal
-        db = SessionLocal()
-        try:
-            sock = db.query(Sock).filter(Sock.id == sock_id).first()
-            if sock:
-                sock.image_no_bg_path = file_path_no_bg
-                sock.color_palette = color_palette_json
-                db.commit()
-                duration_ms = (time.time() - start_time) * 1000
-                log_with_context(logger, "info", "Background removal completed", 
-                    sock_id=sock_id, 
-                    colors_found=len(color_palette) if color_palette else 0,
-                    duration_ms=round(duration_ms, 2),
-                    event="background_removal_success")
-        finally:
-            db.close()
+        duration_ms = (time.time() - start_time) * 1000
+        log_with_context(logger, "info", "Background removal completed", 
+            sock_id=sock_id, 
+            has_cutout=sock.image_no_bg_path is not None,
+            duration_ms=round(duration_ms, 2),
+            event="background_removal_success")
     except Exception as e:
         duration_ms = (time.time() - start_time) * 1000
         log_error(logger, "Background removal failed", exc=e, 
             sock_id=sock_id, 
             duration_ms=round(duration_ms, 2),
             event="background_removal_error")
+    finally:
+        db.close()
+
+
+def finish_unprocessed_socks():
+    """Pick up socks from before a feature existed, or that were interrupted by a restart."""
+    db = SessionLocal()
+    try:
+        unfinished = db.query(Sock.id).filter(or_(
+            Sock.color_palette.is_(None),
+            and_(Sock.image_no_bg_path.isnot(None), Sock.cutout_angle.is_(None))
+        )).order_by(Sock.id).all()
+    finally:
+        db.close()
+    for (sock_id,) in unfinished:
+        background_removal.submit(process_background_removal, sock_id)
+
+
+def sock_response(sock: Sock) -> dict:
+    return {
+        "id": sock.id,
+        "user_sequence_id": sock.user_sequence_id,
+        "image_path": os.path.basename(sock.image_path),
+        "is_matched": sock.is_matched,
+        "created_at": sock.created_at,
+        "color_palette": sock.color_palette,
+        "is_processing_complete": sock.color_palette is not None,
+        "has_cutout": sock.image_no_bg_path is not None,
+        "cutout_angle": sock.cutout_angle,
+    }
 
 
 @router.post("/upload", response_model=SockResponse, status_code=status.HTTP_201_CREATED)
@@ -320,9 +345,7 @@ def upload_sock(
     # Continues after the response
     background_removal.submit(
         process_background_removal,
-        new_sock.id,
-        file_path,
-        settings.upload_dir
+        new_sock.id
     )
     
     duration_ms = (time.time() - start_time) * 1000
@@ -333,17 +356,7 @@ def upload_sock(
         duration_ms=round(duration_ms, 2),
         event="upload_success")
     
-    # Create response with processing status
-    response_dict = {
-        "id": new_sock.id,
-        "user_sequence_id": new_sock.user_sequence_id,
-        "image_path": os.path.basename(new_sock.image_path),
-        "is_matched": new_sock.is_matched,
-        "created_at": new_sock.created_at,
-        "color_palette": new_sock.color_palette,
-        "is_processing_complete": False  # Processing just started
-    }
-    return response_dict
+    return sock_response(new_sock)
 
 
 @router.get("/list", response_model=List[SockResponse])
@@ -357,21 +370,7 @@ def list_unmatched_socks(
         Sock.is_matched == False
     ).order_by(Sock.created_at.desc()).all()
     
-    # Add processing status to each sock
-    response_list = []
-    for sock in socks:
-        response_dict = {
-            "id": sock.id,
-            "user_sequence_id": sock.user_sequence_id,
-            "image_path": os.path.basename(sock.image_path),
-            "is_matched": sock.is_matched,
-            "created_at": sock.created_at,
-            "color_palette": sock.color_palette,
-            "is_processing_complete": sock.image_no_bg_path is not None and sock.color_palette is not None
-        }
-        response_list.append(response_dict)
-    
-    return response_list
+    return [sock_response(sock) for sock in socks]
 
 
 @router.get("/{sock_id}", response_model=SockResponse)
@@ -383,17 +382,7 @@ def get_sock(
     """Get details of a specific sock."""
     sock = get_own_sock(sock_id, current_user, db)
     
-    # Create response with processing status
-    response_dict = {
-        "id": sock.id,
-        "user_sequence_id": sock.user_sequence_id,
-        "image_path": os.path.basename(sock.image_path),
-        "is_matched": sock.is_matched,
-        "created_at": sock.created_at,
-        "color_palette": sock.color_palette,
-        "is_processing_complete": sock.image_no_bg_path is not None and sock.color_palette is not None
-    }
-    return response_dict
+    return sock_response(sock)
 
 
 @router.get("/{sock_id}/image")
@@ -464,6 +453,7 @@ def get_sock_image(
 @router.get("/{sock_id}/image-no-bg")
 def get_sock_image_no_bg(
     sock_id: int,
+    request: Request,
     thumbnail: bool = Query(False, description="Return a small version (max 480px)"),
     current_user: User = Depends(get_image_user),
     db: Session = Depends(get_db)
@@ -478,20 +468,33 @@ def get_sock_image_no_bg(
             detail="Background-removed image file not found"
         )
     
-    path = cutout_thumbnail(sock.image_no_bg_path) if thumbnail else sock.image_no_bg_path
+    path = cutout_thumbnail(sock) if thumbnail else sock.image_no_bg_path
     
-    # Generate ETag based on file modification time
-    file_mtime = os.path.getmtime(path)
-    etag = hashlib.md5(f"{sock_id}-{thumbnail}-{file_mtime}".encode()).hexdigest()
-    
-    # Return file with cache headers and CORS headers for web compatibility
-    return FileResponse(
-        path,
-        headers={
-            **IMAGE_HEADERS,
-            "ETag": etag,
-        }
-    )
+    # A sock can be turned, so browsers have to ask whether their copy is still right
+    etag = f'"{hashlib.md5(f"{os.path.basename(path)}-{os.path.getmtime(path)}".encode()).hexdigest()}"'
+    headers = {**IMAGE_HEADERS, "Cache-Control": "private, no-cache", "ETag": etag}
+    if etag in request.headers.get("if-none-match", ""):
+        return Response(status_code=status.HTTP_304_NOT_MODIFIED, headers=headers)
+    return FileResponse(path, headers=headers)
+
+
+@router.post("/{sock_id}/turn", response_model=SockResponse)
+def turn_sock(
+    sock_id: int,
+    current_user: User = Depends(get_current_user),
+    db: Session = Depends(get_db)
+):
+    """Turn a cut-out sock a quarter clockwise, for when the app got it wrong."""
+    sock = get_own_sock(sock_id, current_user, db)
+    if not sock.image_no_bg_path:
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT,
+            detail="This sock has no cut-out to turn"
+        )
+    delete_cutout_thumbnails(sock.image_no_bg_path)
+    sock.cutout_angle = ((sock.cutout_angle or 0) - 90) % 360
+    db.commit()
+    return sock_response(sock)
 
 
 @router.get("/{sock_id}/search", response_model=List[SockMatch])
