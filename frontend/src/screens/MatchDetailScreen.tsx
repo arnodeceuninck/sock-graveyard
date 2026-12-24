@@ -9,7 +9,7 @@ import {
   TouchableOpacity,
 } from 'react-native';
 import { Image } from 'react-native';
-import { matchesAPI, socksAPI, getToken, getTokenSync } from '../services/api';
+import { matchesAPI, socksAPI, getImageToken, getImageTokenSync } from '../services/api';
 import { Match } from '../types';
 import { theme, GHOST_EMOJIS, SOCK_EMOJIS } from '../theme';
 import { Alert } from '../utils/alert';
@@ -29,13 +29,13 @@ export default function MatchDetailScreen({ route, navigation }: any) {
       // Get auth token for image URLs
       if (Platform.OS === 'web') {
         try {
-          const token = getTokenSync();
+          const token = getImageTokenSync();
           setAuthToken(token ?? '');
         } catch (e) {
           // Token retrieval failed
         }
       } else {
-        const token = await getToken();
+        const token = await getImageToken();
         setAuthToken(token ?? '');
       }
       

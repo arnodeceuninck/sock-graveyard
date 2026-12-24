@@ -34,8 +34,8 @@ export default function RegisterScreen({ navigation }: any) {
       return;
     }
 
-    if (password.length < 6) {
-      Alert.alert('Error', 'Password must be at least 6 characters');
+    if (password.length < 8) {
+      Alert.alert('Error', 'Password must be at least 8 characters');
       return;
     }
 
@@ -48,7 +48,9 @@ export default function RegisterScreen({ navigation }: any) {
     try {
       await register({ email: email.trim(), password });
     } catch (error: any) {
-      const message = error.response?.data?.detail || error.message || 'Registration failed';
+      const message = typeof error.response?.data?.detail === 'string'
+        ? error.response.data.detail
+        : 'Check your email address and try again';
       Alert.alert('Registration Failed', message);
     } finally {
       setIsLoading(false);
@@ -62,17 +64,25 @@ export default function RegisterScreen({ navigation }: any) {
     >
       <ScrollView contentContainerStyle={styles.scrollContent}>
         <View style={styles.content}>
-          <Image
-            source={require('../../assets/banner.png')}
-            style={styles.banner}
-            resizeMode="contain"
-          />
-          <Text style={styles.title}>Join the Graveyard</Text>
-          <Text style={styles.subtitle}>Give Your Lost Socks Eternal Rest</Text>
+          <TouchableOpacity
+            onPress={() => navigation.navigate('Landing')}
+            disabled={Platform.OS !== 'web'}
+            accessibilityLabel="Sock Graveyard front page"
+          >
+            <Image
+              source={require('../../assets/banner.png')}
+              style={styles.banner}
+              resizeMode="contain"
+            />
+          </TouchableOpacity>
+          <Text style={styles.title}>Start your graveyard</Text>
+          <Text style={styles.subtitle}>A resting place for your single socks</Text>
 
           <View style={styles.form}>
             <TextInput
               style={styles.input}
+              accessibilityLabel="Email"
+              autoComplete="email"
               placeholder="Email"
               placeholderTextColor={theme.colors.textMuted}
               value={email}
@@ -84,7 +94,9 @@ export default function RegisterScreen({ navigation }: any) {
 
             <TextInput
               style={styles.input}
-              placeholder="Password"
+              accessibilityLabel="Password"
+              autoComplete="new-password"
+              placeholder="Password (at least 8 characters)"
               placeholderTextColor={theme.colors.textMuted}
               value={password}
               onChangeText={setPassword}
@@ -94,7 +106,9 @@ export default function RegisterScreen({ navigation }: any) {
 
             <TextInput
               style={styles.input}
-              placeholder="Confirm Password"
+              accessibilityLabel="Confirm password"
+              autoComplete="new-password"
+              placeholder="Confirm password"
               placeholderTextColor={theme.colors.textMuted}
               value={confirmPassword}
               onChangeText={setConfirmPassword}
@@ -148,7 +162,7 @@ export default function RegisterScreen({ navigation }: any) {
               disabled={isLoading}
             >
               <Text style={styles.buttonText}>
-                {isLoading ? 'Creating Account...' : 'Register'}
+                {isLoading ? 'Creating your account...' : 'Create account'}
               </Text>
             </TouchableOpacity>
 
@@ -156,7 +170,7 @@ export default function RegisterScreen({ navigation }: any) {
               style={styles.linkButton}
               onPress={() => navigation.navigate('Login')}
             >
-              <Text style={styles.linkText}>Already have an account? Login</Text>
+              <Text style={styles.linkText}>Already have an account? Log in</Text>
             </TouchableOpacity>
           </View>
         </View>
@@ -177,6 +191,9 @@ const styles = StyleSheet.create({
     flex: 1,
     justifyContent: 'center',
     padding: theme.spacing.lg,
+    width: '100%',
+    maxWidth: 460,
+    alignSelf: 'center',
   },
   banner: {
     width: '100%',
@@ -186,19 +203,16 @@ const styles = StyleSheet.create({
   },
   title: {
     ...theme.typography.h1,
+    ...(theme.fonts.display && { fontFamily: theme.fonts.display, fontSize: 44, lineHeight: 48 }),
     textAlign: 'center',
     marginBottom: theme.spacing.sm,
     color: theme.colors.primary,
-    textShadowColor: theme.colors.ghostGlow,
-    textShadowOffset: { width: 0, height: 0 },
-    textShadowRadius: 20,
   },
   subtitle: {
     fontSize: 16,
     textAlign: 'center',
     marginBottom: theme.spacing.xxl,
     color: theme.colors.textSecondary,
-    fontStyle: 'italic',
   },
   form: {
     width: '100%',

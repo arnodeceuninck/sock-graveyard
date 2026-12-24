@@ -9,7 +9,7 @@ import {
   Platform,
 } from 'react-native';
 import { Image } from 'react-native';
-import { socksAPI, getToken, getTokenSync } from '../services/api';
+import { socksAPI, getImageToken, getImageTokenSync } from '../services/api';
 import { Sock, SockMatch } from '../types';
 import SimilarSocksList from '../components/SimilarSocksList';
 import GravestoneWithSock from '../components/GravestoneWithSock';
@@ -41,13 +41,13 @@ export default function SockDetailScreen({ route, navigation }: any) {
       // Get auth token for image URLs
       if (Platform.OS === 'web') {
         try {
-          const token = getTokenSync();
+          const token = getImageTokenSync();
           setAuthToken(token ?? '');
         } catch (e) {
           console.warn('[SockDetailScreen] Could not get token on web');
         }
       } else {
-        const token = await getToken();
+        const token = await getImageToken();
         setAuthToken(token ?? '');
       }
       

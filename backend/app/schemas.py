@@ -1,11 +1,11 @@
-from pydantic import BaseModel
+from pydantic import BaseModel, Field
 from datetime import datetime
 from typing import Optional
 
 
 class UserCreate(BaseModel):
-    email: str
-    password: str
+    email: str = Field(max_length=254, pattern=r"^\s*[^@\s]+@[^@\s]+\.[^@\s]+\s*$")
+    password: str = Field(min_length=8, max_length=128)
 
 
 class UserResponse(BaseModel):
@@ -22,11 +22,8 @@ class UserResponse(BaseModel):
 class Token(BaseModel):
     access_token: str
     refresh_token: str
+    image_token: str
     token_type: str
-
-
-class TokenData(BaseModel):
-    email: Optional[str] = None
 
 
 class SockResponse(BaseModel):

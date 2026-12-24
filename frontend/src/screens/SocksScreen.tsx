@@ -12,7 +12,7 @@ import {
 } from 'react-native';
 import { Image } from 'react-native';
 import { useFocusEffect } from '@react-navigation/native';
-import { socksAPI, getToken, getTokenSync } from '../services/api';
+import { socksAPI, getImageToken, getImageTokenSync } from '../services/api';
 import { Sock } from '../types';
 import { theme, GHOST_EMOJIS, SOCK_EMOJIS } from '../theme';
 
@@ -32,13 +32,13 @@ export default function SocksScreen({ navigation }: any) {
       // Get auth token for image URLs
       if (Platform.OS === 'web') {
         try {
-          const token = getTokenSync();
+          const token = getImageTokenSync();
           setAuthToken(token || '');
         } catch (e) {
           console.warn('[SocksScreen] Could not get token on web');
         }
       } else {
-        const token = await getToken();
+        const token = await getImageToken();
         setAuthToken(token || '');
       }
       

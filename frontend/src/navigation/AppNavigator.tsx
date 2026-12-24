@@ -1,12 +1,13 @@
 import React from 'react';
-import { NavigationContainer } from '@react-navigation/native';
+import { NavigationContainer, LinkingOptions, getStateFromPath } from '@react-navigation/native';
 import { createNativeStackNavigator } from '@react-navigation/native-stack';
 import { createBottomTabNavigator } from '@react-navigation/bottom-tabs';
-import { TouchableOpacity, Text, Image } from 'react-native';
+import { TouchableOpacity, Text, Image, Platform } from 'react-native';
 import { useAuth } from '../contexts/AuthContext';
 import { theme, GHOST_EMOJIS, SOCK_EMOJIS } from '../theme';
 
 // Screens
+import LandingScreen from '../screens/LandingScreen';
 import LoginScreen from '../screens/LoginScreen';
 import RegisterScreen from '../screens/RegisterScreen';
 import TutorialScreen from '../screens/TutorialScreen';
@@ -20,6 +21,37 @@ import PrivacyPolicyScreen from '../screens/PrivacyPolicyScreen';
 
 const Stack = createNativeStackNavigator();
 const Tab = createBottomTabNavigator();
+const isWeb = Platform.OS === 'web';
+
+// Gives every screen on the web its own address, so that links and the back button work
+const linking: LinkingOptions<any> = {
+  enabled: isWeb,
+  prefixes: ['https://socks.arnodece.com'],
+  config: {
+    screens: {
+      Landing: '',
+      Login: 'login',
+      Register: 'register',
+      Terms: 'terms',
+      PrivacyPolicy: 'privacy',
+      MainTabs: {
+        screens: { Upload: 'upload', Socks: 'singles', Matches: 'reunions' },
+      },
+      SockDetail: { path: 'sock/:sockId', parse: { sockId: Number } },
+      MatchDetail: { path: 'reunion/:matchId', parse: { matchId: Number } },
+    },
+  },
+  // No screen reads anything from the query, so nothing in there gets parsed
+  getStateFromPath: (path, options) => getStateFromPath(path.split('?')[0], options),
+};
+
+// The tab title follows the screen
+const documentTitle = {
+  formatter: (options: any, route: any) =>
+    !route || route.name === 'Landing'
+      ? 'Sock Graveyard: find the other half of your lost socks'
+      : `${options?.title ?? route.name} | Sock Graveyard`,
+};
 
 function MainTabs() {
   const { logout } = useAuth();
@@ -127,8 +159,9 @@ function AuthStack() {
         headerShown: false,
       }}
     >
-      <Stack.Screen name="Login" component={LoginScreen} />
-      <Stack.Screen name="Register" component={RegisterScreen} />
+      {isWeb && <Stack.Screen name="Landing" component={LandingScreen} />}
+      <Stack.Screen name="Login" component={LoginScreen} options={{ title: 'Log in' }} />
+      <Stack.Screen name="Register" component={RegisterScreen} options={{ title: 'Create an account' }} />
       <Stack.Screen 
         name="Terms" 
         component={TermsScreen}
@@ -198,8 +231,9 @@ export default function AppNavigator() {
     return null; // Or a loading screen
   }
 
-  // Show tutorial if user is not logged in and hasn't completed tutorial
-  if (!user && !tutorialCompleted) {
+  // Show tutorial if user is not logged in and hasn't completed tutorial.
+  // On the web the front page explains it.
+  if (!isWeb && !user && !tutorialCompleted) {
     return (
       <NavigationContainer>
         <Stack.Navigator screenOptions={{ headerShown: false }}>
@@ -212,7 +246,7 @@ export default function AppNavigator() {
   }
 
   return (
-    <NavigationContainer>
+    <NavigationContainer linking={linking} documentTitle={documentTitle}>
       {user ? <MainStack /> : <AuthStack />}
     </NavigationContainer>
   );

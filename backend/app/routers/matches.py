@@ -1,3 +1,4 @@
+import os
 from fastapi import APIRouter, Depends, HTTPException, status
 from sqlalchemy.orm import Session
 from sqlalchemy import func
@@ -5,7 +6,8 @@ from app.database import get_db
 from app.models import User, Sock, Match
 from app.schemas import MatchCreate, MatchResponse
 from app.auth import get_current_user
-from app.logging_config import setup_logging, log_with_context, log_error
+from app.images import delete_sock_images
+from app.logging_config import setup_logging, log_with_context
 
 router = APIRouter(prefix="/matches", tags=["matches"])
 logger = setup_logging(service_name="matches", level="INFO")
@@ -23,7 +25,7 @@ def get_matches(
     matches = db.query(Match).options(
         joinedload(Match.sock1),
         joinedload(Match.sock2)
-    ).order_by(Match.matched_at.desc()).all()
+    ).filter(Match.user_id == current_user.id).order_by(Match.matched_at.desc()).all()
     
     # Filter to only include matches where both socks belong to current user
     user_matches = []
@@ -38,14 +40,14 @@ def get_matches(
                 "sock1": {
                     "id": m.sock1.id,
                     "user_sequence_id": m.sock1.user_sequence_id,
-                    "image_path": m.sock1.image_path,
+                    "image_path": os.path.basename(m.sock1.image_path),
                     "is_matched": m.sock1.is_matched,
                     "created_at": m.sock1.created_at.isoformat()
                 },
                 "sock2": {
                     "id": m.sock2.id,
                     "user_sequence_id": m.sock2.user_sequence_id,
-                    "image_path": m.sock2.image_path,
+                    "image_path": os.path.basename(m.sock2.image_path),
                     "is_matched": m.sock2.is_matched,
                     "created_at": m.sock2.created_at.isoformat()
                 }
@@ -80,8 +82,8 @@ def get_match(
             user_id=current_user.id,
             event="unauthorized_access")
         raise HTTPException(
-            status_code=status.HTTP_403_FORBIDDEN,
-            detail="Not authorized to access this match"
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail="Match not found"
         )
     
     return match
@@ -118,8 +120,8 @@ def create_match(
             event="match_create_failed",
             reason="unauthorized")
         raise HTTPException(
-            status_code=status.HTTP_403_FORBIDDEN,
-            detail="Not authorized to match these socks"
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail="One or both socks not found"
         )
     
     # Check if socks are already matched
@@ -189,9 +191,6 @@ def delete_match(
     - If decouple=True: Break the match and mark both socks as unmatched (socks remain)
     - If decouple=False: Delete both socks and the match (default)
     """
-    import os
-    from app.config import get_settings
-    
     match = db.query(Match).filter(Match.id == match_id).first()
     
     if not match:
@@ -207,8 +206,8 @@ def delete_match(
             user_id=current_user.id,
             event="unauthorized_delete")
         raise HTTPException(
-            status_code=status.HTTP_403_FORBIDDEN,
-            detail="Not authorized to delete this match"
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail="Match not found"
         )
     
     if decouple:
@@ -228,14 +227,7 @@ def delete_match(
         
         # Delete image files
         for sock in [sock1, sock2]:
-            if os.path.exists(sock.image_path):
-                try:
-                    os.remove(sock.image_path)
-                except Exception as e:
-                    log_error(logger, "Failed to delete image file", exc=e,
-                        sock_id=sock.id,
-                        image_path=sock.image_path,
-                        event="image_delete_error")
+            delete_sock_images(sock)
         
         # Delete the match first (due to foreign key constraints)
         db.delete(match)

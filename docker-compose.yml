@@ -14,7 +14,7 @@ services:
       - sock-network
     environment:
       - POSTGRES_USER=${POSTGRES_USER:-postgres}
-      - POSTGRES_PASSWORD=${POSTGRES_PASSWORD:-postgres}
+      - POSTGRES_PASSWORD=${POSTGRES_PASSWORD:?set it in .env}
       - POSTGRES_DB=${POSTGRES_DB:-sock_graveyard}
       - POSTGRES_HOST_AUTH_METHOD=md5
       - POSTGRES_INITDB_ARGS=--auth-host=md5
@@ -41,19 +41,20 @@ services:
       - uploads:/app/uploads
     networks:
       - sock-network
-      - observability_net
     environment:
-      - DATABASE_URL=postgresql://${POSTGRES_USER:-postgres}:${POSTGRES_PASSWORD:-postgres}@postgres:5432/${POSTGRES_DB:-sock_graveyard}
+      - DATABASE_URL=postgresql://${POSTGRES_USER:-postgres}:${POSTGRES_PASSWORD:?set it in .env}@postgres:5432/${POSTGRES_DB:-sock_graveyard}
       - POSTGRES_USER=${POSTGRES_USER}
       - POSTGRES_PASSWORD=${POSTGRES_PASSWORD}
       - PGPASSWORD=${POSTGRES_PASSWORD}
       - POSTGRES_DB=${POSTGRES_DB}
       - UPLOAD_DIR=/app/uploads
       - TZ=Europe/Amsterdam
-      - OTLP_ENDPOINT=http://tempo:4318/v1/traces
       - SERVICE_NAME=sock-graveyard-backend
-      - ENVIRONMENT=development
-      - ENABLE_TRACING=true
+      # The backend refuses to start in production without a real key
+      - SECRET_KEY=${SECRET_KEY:?set it in .env}
+      - ENVIRONMENT=production
+      - CORS_ORIGINS=["https://socks.arnodece.com"]
+      - ENABLE_TRACING=false
     expose:
       - "8000"
     healthcheck:
@@ -61,7 +62,7 @@ services:
       interval: 10s
       timeout: 5s
       retries: 3
-      start_period: 40s
+      start_period: 180s
     deploy:
       replicas: 1
       endpoint_mode: dnsrr
@@ -69,14 +70,14 @@ services:
         parallelism: 1
         delay: 10s
         order: start-first
+        failure_action: rollback
+        monitor: 30s
       rollback_config:
         parallelism: 1
         delay: 5s
       restart_policy:
-        condition: on-failure
-        delay: 5s
-        max_attempts: 3
-        window: 120s
+        condition: any
+        delay: 10s
 
   frontend:
     image: sock-graveyard-frontend:latest
@@ -101,14 +102,14 @@ services:
         parallelism: 1
         delay: 10s
         order: start-first
+        failure_action: rollback
+        monitor: 30s
       rollback_config:
         parallelism: 1
         delay: 5s
       restart_policy:
-        condition: on-failure
-        delay: 5s
-        max_attempts: 3
-        window: 120s
+        condition: any
+        delay: 10s
 
   nginx:
     image: nginx:alpine
@@ -117,7 +118,7 @@ services:
       - target: 80
         published: 80
         protocol: tcp
-        mode: host  # <--- This is the key change
+        mode: host
     networks:
       - sock-network
     volumes:
@@ -141,5 +142,3 @@ networks:
   sock-network:
     driver: overlay
     attachable: true
-  observability_net:
-    external: true

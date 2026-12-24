@@ -1,17 +1,9 @@
 import React from 'react';
 import { StyleSheet, View } from 'react-native';
-import { WebView } from 'react-native-webview';
-import { Platform } from 'react-native';
-import { Asset } from 'expo-asset';
+import HtmlDocument from '../components/HtmlDocument';
 import { theme } from '../theme';
 
 export default function PrivacyPolicyScreen() {
-  // Load the external HTML file
-  const privacyPolicyUri = Platform.select({
-    web: require('../../assets/legal/privacy_policy.html'),
-    default: Asset.fromModule(require('../../assets/legal/privacy_policy.html')).uri,
-  });
-
   const htmlContent = `
 <!DOCTYPE html>
 <html lang="en">
@@ -24,6 +16,8 @@ export default function PrivacyPolicyScreen() {
       font-family: system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
       line-height: 1.6;
       padding: 1rem;
+      max-width: 44rem;
+      margin: 0 auto;
       color: ${theme.colors.text};
       background-color: ${theme.colors.background};
     }
@@ -206,11 +200,7 @@ Belgium
 
   return (
     <View style={styles.container}>
-      <WebView
-        originWhitelist={['*']}
-        source={{ html: htmlContent }}
-        style={styles.webview}
-      />
+      <HtmlDocument html={htmlContent} title="Privacy Policy" />
     </View>
   );
 }
@@ -219,8 +209,5 @@ const styles = StyleSheet.create({
   container: {
     flex: 1,
     backgroundColor: theme.colors.background,
-  },
-  webview: {
-    flex: 1,
   },
 });

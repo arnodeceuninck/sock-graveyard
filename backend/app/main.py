@@ -47,7 +47,11 @@ app = FastAPI(
     title="Sock Graveyard API",
     description="A minimal API for matching lost socks",
     version="1.0.0",
-    root_path="/api"
+    root_path="/api",
+    # The interactive docs are only useful while developing
+    docs_url="/docs" if settings.environment == "development" else None,
+    redoc_url=None,
+    openapi_url="/openapi.json" if settings.environment == "development" else None,
 )
 
 # Request timing and logging middleware
@@ -106,9 +110,9 @@ app.add_middleware(LoggingMiddleware)
 app.add_middleware(
     CORSMiddleware,
     allow_origins=settings.cors_origins,
-    allow_credentials=True,
-    allow_methods=["*"],
-    allow_headers=["*"],
+    allow_credentials=False,  # sessions use the Authorization header, not cookies
+    allow_methods=["GET", "POST", "DELETE"],
+    allow_headers=["Authorization", "Content-Type"],
 )
 
 # Include routers
@@ -130,6 +134,6 @@ def root():
 
 
 @app.get("/health")
-def health_check():
+async def health_check():
     """Health check endpoint."""
     return {"status": "healthy"}

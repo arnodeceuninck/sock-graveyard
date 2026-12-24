@@ -7,6 +7,11 @@ echo "🚀 Starting high-availability deployment with Docker Swarm..."
 echo "📥 Pulling latest code..."
 git pull
 
+echo "🏷️ Keeping the current images for a rollback..."
+for name in backend frontend; do
+  docker tag sock-graveyard-$name:latest sock-graveyard-$name:previous 2>/dev/null || true
+done
+
 echo "🔨 Building new images..."
 docker compose build --pull
 
@@ -18,26 +23,12 @@ set +a
 echo "✓ Environment variables loaded"
 
 echo "�🔄 Deploying stack with rolling updates..."
-docker stack deploy -c docker-compose.yml sock-graveyard
+docker stack deploy --resolve-image never -c docker-compose.yml sock-graveyard
 
-echo "⏳ Waiting for backend containers to be ready..."
-sleep 15
+# Swarm doesn't notice that a mounted config file changed
+docker service update --force --quiet sock-graveyard_nginx
 
-echo "🗃️ Running database migrations..."
-BACKEND_CONTAINER=$(docker ps -q -f "label=com.docker.swarm.service.name=sock-graveyard_backend" | head -n 1)
-if [ -n "$BACKEND_CONTAINER" ]; then
-  echo "Waiting for database to be ready..."
-  until docker exec $BACKEND_CONTAINER sh -c "PGPASSWORD=\$POSTGRES_PASSWORD psql -h postgres -U \$POSTGRES_USER -d \$POSTGRES_DB -c '\q'" 2>&1 > /dev/null; do
-    echo "PostgreSQL is unavailable - sleeping"
-    sleep 2
-  done
-  echo "✓ Database is ready"
-  
-  docker exec $BACKEND_CONTAINER alembic upgrade head
-  echo "✓ Migrations complete"
-else
-  echo "⚠️ No backend container found - skipping migrations"
-fi
+# The backend runs the database migrations itself, before it starts
 
 echo "⏳ Waiting for services to stabilize..."
 sleep 15
@@ -89,5 +80,5 @@ if [ "$HAS_FAILURES" = true ]; then
   exit 1
 else
   echo "✅ Deployment complete!"
-  echo "Site available at: http://socks.arnodece.com"
+  echo "Site available at: https://socks.arnodece.com"
 fi

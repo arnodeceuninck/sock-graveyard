@@ -4,9 +4,10 @@ import hashlib
 import json
 import time
 from io import BytesIO
-from typing import List, Optional
+from typing import List
 from collections import Counter
-from fastapi import APIRouter, Depends, HTTPException, status, UploadFile, File, Query, Header, BackgroundTasks
+from concurrent.futures import ThreadPoolExecutor
+from fastapi import APIRouter, Depends, HTTPException, status, UploadFile, File, Query
 from fastapi.responses import FileResponse, Response
 from sqlalchemy.orm import Session
 from sqlalchemy import func
@@ -17,7 +18,8 @@ import numpy as np
 from app.database import get_db
 from app.models import User, Sock, Match
 from app.schemas import SockResponse, SockMatch, MatchCreate, MatchResponse
-from app.auth import get_current_user
+from app.auth import get_current_user, get_image_user
+from app.images import InvalidImage, clean_image, delete_sock_images, save_clean
 from app.embedding import get_embedding_service, EmbeddingService
 from app.config import get_settings
 from app.logging_config import setup_logging, log_with_context, log_error
@@ -29,6 +31,27 @@ logger = setup_logging(service_name="singles", level="INFO")
 # Ensure upload directory exists
 os.makedirs(settings.upload_dir, exist_ok=True)
 
+# One at a time, so that a pile of uploads can't use up the server's memory
+background_removal = ThreadPoolExecutor(max_workers=1)
+
+# Socks belong to one person: never let a proxy or CDN keep a copy
+IMAGE_HEADERS = {
+    "Cache-Control": "private, max-age=86400, immutable",
+    "X-Content-Type-Options": "nosniff",
+    "Content-Security-Policy": "default-src 'none'; sandbox",  # an upload can never run as a page
+}
+
+
+def get_own_sock(sock_id: int, user: User, db: Session) -> Sock:
+    """Fetch a sock, answering the same for one that doesn't exist and one that is someone else's."""
+    sock = db.query(Sock).filter(Sock.id == sock_id, Sock.owner_id == user.id).first()
+    if not sock:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail="Sock not found"
+        )
+    return sock
+
 
 def extract_color_palette(image: Image.Image, num_colors: int = 5) -> List[str]:
     """
@@ -37,22 +60,18 @@ def extract_color_palette(image: Image.Image, num_colors: int = 5) -> List[str]:
     Returns a list of hex color codes.
     """
     try:
+        # The palette of a small copy is the same, at a fraction of the work
+        image = image.copy()
+        image.thumbnail((400, 400))
+        
         # Convert to RGB if needed (handling RGBA)
         if image.mode == 'RGBA':
-            # Get only non-transparent pixels
-            pixels = []
-            for x in range(image.width):
-                for y in range(image.height):
-                    pixel = image.getpixel((x, y))
-                    # Only include pixels with significant alpha (not transparent)
-                    if pixel[3] > 128:  # Alpha channel > 128 (50% opacity)
-                        pixels.append(pixel[:3])  # Take only RGB, ignore alpha
+            # Only include pixels with significant alpha (not transparent)
+            rgba = np.array(image).reshape(-1, 4)
+            pixels_array = rgba[rgba[:, 3] > 128][:, :3]
             
-            if not pixels:
+            if len(pixels_array) == 0:
                 return []
-            
-            # Convert to numpy array
-            pixels_array = np.array(pixels)
         else:
             # If not RGBA, convert to RGB
             image_rgb = image.convert('RGB')
@@ -148,13 +167,13 @@ def extract_color_palette(image: Image.Image, num_colors: int = 5) -> List[str]:
         # Convert to hex codes
         hex_colors = []
         for color in selected_colors:
-            r, g, b = color.astype(int)
+            r, g, b = (int(c) for c in color)
             hex_color = f"#{r:02x}{g:02x}{b:02x}"
             hex_colors.append(hex_color)
         
         return hex_colors
     except Exception as e:
-        print(f"Failed to extract color palette: {str(e)}")
+        log_error(logger, "Failed to extract color palette", exc=e, event="palette_error")
         return []
 
 
@@ -208,8 +227,7 @@ def process_background_removal(sock_id: int, file_path: str, upload_dir: str):
 
 
 @router.post("/upload", response_model=SockResponse, status_code=status.HTTP_201_CREATED)
-async def upload_sock(
-    background_tasks: BackgroundTasks,
+def upload_sock(
     file: UploadFile = File(...),
     current_user: User = Depends(get_current_user),
     db: Session = Depends(get_db),
@@ -219,8 +237,6 @@ async def upload_sock(
     start_time = time.time()
     log_with_context(logger, "info", "Sock upload started", 
         user_id=current_user.id, 
-        filename=file.filename, 
-        content_type=file.content_type,
         event="upload_started")
     
     # Validate file type
@@ -235,32 +251,44 @@ async def upload_sock(
             detail="File must be an image"
         )
     
-    # Generate unique filename
-    file_extension = os.path.splitext(file.filename)[1] if file.filename else ".jpg"
-    unique_filename = f"{uuid.uuid4()}{file_extension}"
-    file_path = os.path.join(settings.upload_dir, unique_filename)
+    if db.query(func.count(Sock.id)).filter(Sock.owner_id == current_user.id).scalar() >= settings.max_socks_per_user:
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT,
+            detail="Your graveyard is full. Remove some socks first."
+        )
     
-    # Save the file
-    with open(file_path, "wb") as buffer:
-        content = await file.read()
-        buffer.write(content)
+    content = file.file.read(settings.max_upload_bytes + 1)
+    if len(content) > settings.max_upload_bytes:
+        raise HTTPException(
+            status_code=status.HTTP_413_REQUEST_ENTITY_TOO_LARGE,
+            detail="That photo is too large. The limit is 20 MB."
+        )
+    
+    try:
+        image, extension = clean_image(content)
+    except InvalidImage:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="That file could not be read as a photo. Use a JPEG, PNG or WebP image."
+        )
+    
+    file_path = os.path.join(settings.upload_dir, f"{uuid.uuid4()}{extension}")
     
     # Create embedding
     try:
-        # Reopen file for embedding creation
-        with open(file_path, "rb") as img_file:
-            embedding_bytes = embedding_service.create_embedding(img_file)
+        save_clean(image, file_path)
+        # From the original bytes, so that new socks stay comparable with the ones already buried
+        embedding_bytes = embedding_service.create_embedding(BytesIO(content))
     except Exception as e:
         # Clean up file if embedding fails
         if os.path.exists(file_path):
             os.remove(file_path)
         log_error(logger, "Embedding creation failed", exc=e, 
             user_id=current_user.id, 
-            filename=file.filename,
             event="embedding_error")
         raise HTTPException(
             status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
-            detail=f"Failed to create embedding: {str(e)}"
+            detail="Failed to process this photo"
         )
     
     # Get the next sequence ID for this user
@@ -282,8 +310,8 @@ async def upload_sock(
     db.commit()
     db.refresh(new_sock)
     
-    # Schedule background removal as a background task
-    background_tasks.add_task(
+    # Continues after the response
+    background_removal.submit(
         process_background_removal,
         new_sock.id,
         file_path,
@@ -302,7 +330,7 @@ async def upload_sock(
     response_dict = {
         "id": new_sock.id,
         "user_sequence_id": new_sock.user_sequence_id,
-        "image_path": new_sock.image_path,
+        "image_path": os.path.basename(new_sock.image_path),
         "is_matched": new_sock.is_matched,
         "created_at": new_sock.created_at,
         "color_palette": new_sock.color_palette,
@@ -328,7 +356,7 @@ def list_unmatched_socks(
         response_dict = {
             "id": sock.id,
             "user_sequence_id": sock.user_sequence_id,
-            "image_path": sock.image_path,
+            "image_path": os.path.basename(sock.image_path),
             "is_matched": sock.is_matched,
             "created_at": sock.created_at,
             "color_palette": sock.color_palette,
@@ -346,35 +374,13 @@ def get_sock(
     db: Session = Depends(get_db)
 ):
     """Get details of a specific sock."""
-    sock = db.query(Sock).filter(Sock.id == sock_id).first()
-    
-    if not sock:
-        log_with_context(logger, "warning", "Sock not found", 
-            sock_id=sock_id, 
-            user_id=current_user.id,
-            event="sock_not_found")
-        raise HTTPException(
-            status_code=status.HTTP_404_NOT_FOUND,
-            detail="Sock not found"
-        )
-    
-    # Verify ownership
-    if sock.owner_id != current_user.id:
-        log_with_context(logger, "warning", "Unauthorized sock access", 
-            sock_id=sock_id, 
-            user_id=current_user.id,
-            owner_id=sock.owner_id,
-            event="unauthorized_access")
-        raise HTTPException(
-            status_code=status.HTTP_403_FORBIDDEN,
-            detail="Not authorized to access this sock"
-        )
+    sock = get_own_sock(sock_id, current_user, db)
     
     # Create response with processing status
     response_dict = {
         "id": sock.id,
         "user_sequence_id": sock.user_sequence_id,
-        "image_path": sock.image_path,
+        "image_path": os.path.basename(sock.image_path),
         "is_matched": sock.is_matched,
         "created_at": sock.created_at,
         "color_palette": sock.color_palette,
@@ -386,45 +392,13 @@ def get_sock(
 @router.get("/{sock_id}/image")
 def get_sock_image(
     sock_id: int,
-    token: Optional[str] = Query(None),
-    authorization: Optional[str] = Header(None),
+    current_user: User = Depends(get_image_user),
     thumbnail: bool = Query(False, description="Return a thumbnail version (max 600px)"),
     quality: int = Query(85, ge=50, le=100, description="JPEG quality (50-100)"),
     db: Session = Depends(get_db)
 ):
     """Get the image file for a specific sock. Supports token via query param for web or Authorization header."""
-    from app.auth import get_user_from_token
-    
-    current_user = None
-    
-    # Try query parameter token first (for web img tags)
-    if token:
-        current_user = get_user_from_token(token, db)
-    # Try Authorization header (for mobile/API requests)
-    elif authorization and authorization.startswith("Bearer "):
-        token_from_header = authorization.replace("Bearer ", "")
-        current_user = get_user_from_token(token_from_header, db)
-    
-    if not current_user:
-        raise HTTPException(
-            status_code=status.HTTP_401_UNAUTHORIZED,
-            detail="Authentication required"
-        )
-    
-    sock = db.query(Sock).filter(Sock.id == sock_id).first()
-    
-    if not sock:
-        raise HTTPException(
-            status_code=status.HTTP_404_NOT_FOUND,
-            detail="Sock not found"
-        )
-    
-    # Verify ownership
-    if sock.owner_id != current_user.id:
-        raise HTTPException(
-            status_code=status.HTTP_403_FORBIDDEN,
-            detail="Not authorized to access this sock"
-        )
+    sock = get_own_sock(sock_id, current_user, db)
     
     # Check if file exists
     if not os.path.exists(sock.image_path):
@@ -463,27 +437,19 @@ def get_sock_image(
                     content=output.read(),
                     media_type="image/jpeg",
                     headers={
-                        "Cache-Control": "public, max-age=86400, immutable",  # Cache for 1 day
+                        **IMAGE_HEADERS,
                         "ETag": etag,
-                        "Access-Control-Allow-Origin": "*",
-                        "Access-Control-Allow-Methods": "GET",
-                        "Access-Control-Allow-Headers": "*",
                     }
                 )
         except Exception as e:
-            print(f"Error processing image: {e}")
-            # Fall back to original file
-            pass
+            log_error(logger, "Failed to resize image", exc=e, sock_id=sock_id, event="image_resize_error")
     
     # Return original file with cache headers
     return FileResponse(
         sock.image_path,
         headers={
-            "Cache-Control": "public, max-age=86400, immutable",  # Cache for 1 day
+            **IMAGE_HEADERS,
             "ETag": etag,
-            "Access-Control-Allow-Origin": "*",
-            "Access-Control-Allow-Methods": "GET",
-            "Access-Control-Allow-Headers": "*",
         }
     )
 
@@ -491,43 +457,11 @@ def get_sock_image(
 @router.get("/{sock_id}/image-no-bg")
 def get_sock_image_no_bg(
     sock_id: int,
-    token: Optional[str] = Query(None),
-    authorization: Optional[str] = Header(None),
+    current_user: User = Depends(get_image_user),
     db: Session = Depends(get_db)
 ):
     """Get the background-removed image file for a specific sock. Supports token via query param for web or Authorization header."""
-    from app.auth import get_user_from_token
-    
-    current_user = None
-    
-    # Try query parameter token first (for web img tags)
-    if token:
-        current_user = get_user_from_token(token, db)
-    # Try Authorization header (for mobile/API requests)
-    elif authorization and authorization.startswith("Bearer "):
-        token_from_header = authorization.replace("Bearer ", "")
-        current_user = get_user_from_token(token_from_header, db)
-    
-    if not current_user:
-        raise HTTPException(
-            status_code=status.HTTP_401_UNAUTHORIZED,
-            detail="Authentication required"
-        )
-    
-    sock = db.query(Sock).filter(Sock.id == sock_id).first()
-    
-    if not sock:
-        raise HTTPException(
-            status_code=status.HTTP_404_NOT_FOUND,
-            detail="Sock not found"
-        )
-    
-    # Verify ownership
-    if sock.owner_id != current_user.id:
-        raise HTTPException(
-            status_code=status.HTTP_403_FORBIDDEN,
-            detail="Not authorized to access this sock"
-        )
+    sock = get_own_sock(sock_id, current_user, db)
     
     # Check if background-removed file exists
     if not sock.image_no_bg_path or not os.path.exists(sock.image_no_bg_path):
@@ -544,39 +478,24 @@ def get_sock_image_no_bg(
     return FileResponse(
         sock.image_no_bg_path,
         headers={
-            "Cache-Control": "public, max-age=86400, immutable",  # Cache for 1 day
+            **IMAGE_HEADERS,
             "ETag": etag,
-            "Access-Control-Allow-Origin": "*",
-            "Access-Control-Allow-Methods": "GET",
-            "Access-Control-Allow-Headers": "*",
         }
     )
 
 
 @router.get("/{sock_id}/search", response_model=List[SockMatch])
-async def search_by_sock_id(
+def search_by_sock_id(
     sock_id: int,
     current_user: User = Depends(get_current_user),
     db: Session = Depends(get_db),
     embedding_service: EmbeddingService = Depends(get_embedding_service),
-    limit: int = 10
+    limit: int = Query(10, ge=1, le=50)
 ):
     """Search for similar socks using an existing sock's embedding."""
     start_time = time.time()
     # Get the source sock
-    sock = db.query(Sock).filter(Sock.id == sock_id).first()
-    if not sock:
-        raise HTTPException(
-            status_code=status.HTTP_404_NOT_FOUND,
-            detail="Sock not found"
-        )
-    
-    # Verify ownership
-    if sock.owner_id != current_user.id:
-        raise HTTPException(
-            status_code=status.HTTP_403_FORBIDDEN,
-            detail="Not authorized to access this sock"
-        )
+    sock = get_own_sock(sock_id, current_user, db)
     
     # Get the embedding
     query_embedding = embedding_service.embedding_from_bytes(sock.embedding)
@@ -617,25 +536,7 @@ def delete_sock(
     db: Session = Depends(get_db)
 ):
     """Delete a sock and its image file."""
-    sock = db.query(Sock).filter(Sock.id == sock_id).first()
-    
-    if not sock:
-        raise HTTPException(
-            status_code=status.HTTP_404_NOT_FOUND,
-            detail="Sock not found"
-        )
-    
-    # Verify ownership
-    if sock.owner_id != current_user.id:
-        log_with_context(logger, "warning", "Unauthorized sock deletion attempt",
-            sock_id=sock_id,
-            user_id=current_user.id,
-            owner_id=sock.owner_id,
-            event="unauthorized_delete")
-        raise HTTPException(
-            status_code=status.HTTP_403_FORBIDDEN,
-            detail="Not authorized to delete this sock"
-        )
+    sock = get_own_sock(sock_id, current_user, db)
     
     # Check if sock is matched
     if sock.is_matched:
@@ -648,27 +549,7 @@ def delete_sock(
             detail="Cannot delete a matched sock. Delete the match first."
         )
     
-    # Delete the image file if it exists
-    if os.path.exists(sock.image_path):
-        try:
-            os.remove(sock.image_path)
-        except Exception as e:
-            # Log error but continue with database deletion
-            log_error(logger, "Failed to delete image file", exc=e,
-                sock_id=sock_id,
-                image_path=sock.image_path,
-                event="image_delete_error")
-    
-    # Delete the background-removed image file if it exists
-    if sock.image_no_bg_path and os.path.exists(sock.image_no_bg_path):
-        try:
-            os.remove(sock.image_no_bg_path)
-        except Exception as e:
-            # Log error but continue with database deletion
-            log_error(logger, "Failed to delete background-removed image", exc=e,
-                sock_id=sock_id,
-                image_path=sock.image_no_bg_path,
-                event="bg_image_delete_error")
+    delete_sock_images(sock)
     
     # Delete the sock from database
     db.delete(sock)

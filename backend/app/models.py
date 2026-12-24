@@ -11,6 +11,8 @@ class User(Base):
     email = Column(String, unique=True, index=True, nullable=False)
     hashed_password = Column(String, nullable=True)  # Nullable for OAuth users
     created_at = Column(DateTime, default=datetime.utcnow)
+    # Part of every access token. Raising it signs out all existing sessions.
+    token_version = Column(Integer, nullable=False, default=0, server_default="0")
     
     # Terms acceptance tracking
     terms_accepted = Column(Boolean, default=False)
@@ -62,9 +64,10 @@ class RefreshToken(Base):
     
     id = Column(Integer, primary_key=True, index=True)
     user_id = Column(Integer, ForeignKey("users.id", ondelete="CASCADE"), nullable=False)
-    token = Column(String, unique=True, index=True, nullable=False)
+    token = Column(String, unique=True, index=True, nullable=False)  # SHA-256 of the token
     expires_at = Column(DateTime, nullable=False)
     revoked = Column(Boolean, default=False, nullable=False)
+    rotated_at = Column(DateTime, nullable=True)  # Set when exchanged for a newer token
     created_at = Column(DateTime, default=datetime.utcnow)
     
     user = relationship("User", backref="refresh_tokens")

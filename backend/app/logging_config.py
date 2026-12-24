@@ -98,6 +98,7 @@ def log_with_context(
         **extra_fields: Additional fields to include in the JSON log
     """
     log_func = getattr(logger, level.lower())
+    extra_fields.pop("email", None)  # user_id is enough to follow a user
     
     # Create a LogRecord with extra fields
     extra = {"extra_fields": extra_fields}
@@ -119,6 +120,7 @@ def log_error(
         exc: Exception instance (optional)
         **extra_fields: Additional context fields
     """
+    extra_fields.pop("email", None)
     extra = {"extra_fields": extra_fields}
     
     if exc:

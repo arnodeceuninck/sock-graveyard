@@ -9,7 +9,7 @@ import {
   Platform,
 } from 'react-native';
 import { Image } from 'react-native';
-import { matchesAPI, socksAPI, getToken, getTokenSync } from '../services/api';
+import { matchesAPI, socksAPI, getImageToken, getImageTokenSync } from '../services/api';
 import { Match } from '../types';
 import { theme, GHOST_EMOJIS, SOCK_EMOJIS } from '../theme';
 import { Alert } from '../utils/alert';
@@ -33,13 +33,13 @@ export default function MatchesScreen({ navigation }: any) {
       // Get auth token for image URLs
       if (Platform.OS === 'web') {
         try {
-          const token = getTokenSync();
+          const token = getImageTokenSync();
           setAuthToken(token || '');
         } catch (e) {
           console.warn('[MatchesScreen] Could not get token on web');
         }
       } else {
-        const token = await getToken();
+        const token = await getImageToken();
         setAuthToken(token || '');
       }
       

@@ -1,5 +1,9 @@
+from pydantic import model_validator
 from pydantic_settings import BaseSettings
 from functools import lru_cache
+
+
+DEFAULT_SECRET_KEY = "your-secret-key-change-this-in-production"
 
 
 class Settings(BaseSettings):
@@ -8,7 +12,7 @@ class Settings(BaseSettings):
     database_url: str = "sqlite:///./sock_graveyard.db"
     
     # Security
-    secret_key: str = "your-secret-key-change-this-in-production"
+    secret_key: str = DEFAULT_SECRET_KEY
     algorithm: str = "HS256"
     access_token_expire_minutes: int = 60 * 24  # 24 hours
     refresh_token_expire_days: int = 90  # 90 days
@@ -29,6 +33,9 @@ class Settings(BaseSettings):
     
     # Storage
     upload_dir: str = "./uploads"
+    max_upload_bytes: int = 20 * 1024 * 1024
+    max_image_pixels: int = 50_000_000  # refuse decompression bombs
+    max_socks_per_user: int = 2000
     
     # Model
     embedding_dim: int = 1280  # EfficientNet-B0 output dimension
@@ -37,8 +44,17 @@ class Settings(BaseSettings):
     otlp_endpoint: str = "http://localhost:4318/v1/traces"  # OTLP HTTP endpoint for traces
     service_name: str = "sock-graveyard-backend"
     environment: str = "development"
-    enable_tracing: bool = True
+    enable_tracing: bool = False
     
+    @model_validator(mode="after")
+    def require_real_secret_in_production(self):
+        """The default key is public on GitHub: anyone could sign in as anyone with it."""
+        if self.environment != "development" and (
+            self.secret_key.startswith("your-secret-key") or len(self.secret_key) < 32
+        ):
+            raise ValueError("SECRET_KEY must be set to a random value of at least 32 characters")
+        return self
+
     class Config:
         env_file = ".env"
 

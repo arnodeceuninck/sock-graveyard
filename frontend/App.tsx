@@ -10,7 +10,7 @@ export default function App() {
     <ErrorBoundary>
       <AuthProvider>
         <AppNavigator />
-        <StatusBar style="dark" />
+        <StatusBar style="light" />
       </AuthProvider>
     </ErrorBoundary>
   );

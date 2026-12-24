@@ -11,6 +11,7 @@ const api = axios.create({
 // Token management
 const TOKEN_KEY = 'auth_token';
 const REFRESH_TOKEN_KEY = 'refresh_token';
+const IMAGE_TOKEN_KEY = 'image_token';
 
 // Check if we're on web or native
 const isWeb = Platform.OS === 'web';
@@ -31,13 +32,22 @@ export const getToken = async () => {
   }
 };
 
-// Synchronous version for web (used in image headers)
-export const getTokenSync = () => {
+// Token for image URLs. It can only read images, so a leaked URL never gives away the account.
+// Sessions from before image tokens existed fall back to the access token until their next refresh.
+export const getImageToken = async () => {
   if (isWeb) {
-    return localStorage.getItem(TOKEN_KEY);
+    return getImageTokenSync();
+  }
+  return (await SecureStore.getItemAsync(IMAGE_TOKEN_KEY)) || (await getToken());
+};
+
+// Synchronous version for web (used in image URLs)
+export const getImageTokenSync = () => {
+  if (isWeb) {
+    return localStorage.getItem(IMAGE_TOKEN_KEY) || localStorage.getItem(TOKEN_KEY);
   }
   // For native, this won't work synchronously, should use async version
-  throw new Error('getTokenSync is only available on web');
+  throw new Error('getImageTokenSync is only available on web');
 };
 
 export const removeToken = async () => {
@@ -70,6 +80,27 @@ export const removeRefreshToken = async () => {
     localStorage.removeItem(REFRESH_TOKEN_KEY);
   } else {
     await SecureStore.deleteItemAsync(REFRESH_TOKEN_KEY);
+  }
+};
+
+// Store everything that a login or refresh returns
+export const saveSession = async (session: AuthResponse) => {
+  await saveToken(session.access_token);
+  await saveRefreshToken(session.refresh_token);
+  if (isWeb) {
+    localStorage.setItem(IMAGE_TOKEN_KEY, session.image_token);
+  } else {
+    await SecureStore.setItemAsync(IMAGE_TOKEN_KEY, session.image_token);
+  }
+};
+
+export const clearSession = async () => {
+  await removeToken();
+  await removeRefreshToken();
+  if (isWeb) {
+    localStorage.removeItem(IMAGE_TOKEN_KEY);
+  } else {
+    await SecureStore.deleteItemAsync(IMAGE_TOKEN_KEY);
   }
 };
 
@@ -135,14 +166,10 @@ api.interceptors.response.use(
           { refresh_token: refreshToken }
         );
 
-        const { access_token, refresh_token: newRefreshToken } = response.data;
-
-        // Save new tokens
-        await saveToken(access_token);
-        await saveRefreshToken(newRefreshToken);
+        await saveSession(response.data);
 
         // Update authorization header
-        originalRequest.headers.Authorization = `Bearer ${access_token}`;
+        originalRequest.headers.Authorization = `Bearer ${response.data.access_token}`;
 
         // Process queued requests
         processQueue();
@@ -151,8 +178,7 @@ api.interceptors.response.use(
       } catch (refreshError) {
         // If refresh fails, clear tokens and reject all queued requests
         processQueue(refreshError);
-        await removeToken();
-        await removeRefreshToken();
+        await clearSession();
         
         // Optionally, trigger a logout event or redirect to login
         // You might want to dispatch an event here that AuthContext can listen to
@@ -185,6 +211,13 @@ export const authAPI = {
       },
     });
     return response.data;
+  },
+
+  logout: async (): Promise<void> => {
+    const refreshToken = await getRefreshToken();
+    if (refreshToken) {
+      await axios.post(`${API_BASE_URL}/auth/logout`, { refresh_token: refreshToken });
+    }
   },
 
   me: async (): Promise<User> => {
@@ -321,7 +354,7 @@ export const socksAPI = {
     
     if (!token && isWeb) {
       try {
-        token = getTokenSync() ?? undefined;
+        token = getImageTokenSync() ?? undefined;
       } catch (e) {
         console.warn('[API] Could not get token synchronously');
       }
@@ -343,7 +376,7 @@ export const socksAPI = {
   getImageNoBgUrl: (sockId: number, token?: string): string => {
     if (!token && isWeb) {
       try {
-        token = getTokenSync() ?? undefined;
+        token = getImageTokenSync() ?? undefined;
       } catch (e) {
         console.warn('[API] Could not get token synchronously');
       }

@@ -1,45 +1,52 @@
 // Sock Graveyard Theme - Spooky Dark Mode Design System
 
+import { Platform } from 'react-native';
+
 export const theme = {
+  // Loaded by public/index.html, so only on the web
+  fonts: {
+    display: Platform.select({ web: "'Grenze Gotisch', Georgia, serif" }),
+  },
+
   // Core Colors - Dark graveyard palette
   colors: {
     // Backgrounds - Night sky theme
-    background: '#0a0a1f', // Deep midnight blue background
-    surface: '#15152d', // Card/surface background with blue tint
-    surfaceLight: '#1f1f3d', // Lighter surface with night sky feel
-    overlay: 'rgba(10, 10, 31, 0.95)', // Semi-transparent overlay
+    background: '#14172b', // Deep midnight blue background
+    surface: '#1e2240', // Card/surface background with blue tint
+    surfaceLight: '#2a2f55', // Lighter surface with night sky feel
+    overlay: 'rgba(20, 23, 43, 0.95)', // Semi-transparent overlay
     
-    // Primary - Ghost/ethereal colors
-    primary: '#8b7aff', // Ghostly purple
-    primaryLight: '#a99aff', // Lighter ghost purple
-    primaryDark: '#6b5acc', // Darker ghost purple
+    // Primary - Moonlight
+    primary: '#f3e0a0', // Moonlight
+    primaryLight: '#fff0bd', // Brighter moonlight
+    primaryDark: '#c9b776', // Moon behind a cloud
     
-    // Accent - Spooky green/cyan for highlights
-    accent: '#4dffaa', // Eerie green glow
-    accentDark: '#2dd88a', // Darker glow
+    // Accent - Moss, for links and highlights
+    accent: '#a3c78f', // Moss
+    accentDark: '#7fa36d', // Moss in the shade
     
     // Graveyard colors
-    tombstone: '#2d2d4a', // Dark blue-gray for borders
-    mist: 'rgba(77, 255, 170, 0.1)', // Misty glow
-    fog: 'rgba(139, 122, 255, 0.15)', // Purple fog
-    nightSky: '#0d0d28', // Deep night sky
+    tombstone: '#454a70', // Dark blue-gray for borders
+    mist: 'rgba(163, 199, 143, 0.1)', // Mist
+    fog: 'rgba(191, 193, 208, 0.12)', // Fog
+    nightSky: '#14172b', // Deep night sky
     starLight: 'rgba(255, 255, 255, 0.05)', // Subtle star shimmer
     
     // Status colors
-    success: '#4dffaa', // Matched/success
+    success: '#a3c78f', // Matched/success
     warning: '#ffa94d', // Warning
-    danger: '#ff4d6d', // Delete/danger
+    danger: '#ff8a80', // Delete/danger
     info: '#4d9dff', // Info
     
     // Text
     text: '#e8e8f0', // Primary text
     textSecondary: '#b8b8cc', // Secondary text
-    textMuted: '#7a7a8a', // Muted text
+    textMuted: '#a2a5bb', // Muted text
     textInverse: '#0a0a0f', // Text on light backgrounds
     
     // Ghost-specific
     ghostWhite: '#f0f0ff',
-    ghostGlow: 'rgba(139, 122, 255, 0.3)',
+    ghostGlow: 'rgba(0, 0, 0, 0.35)',
     
     // Match/heart colors
     heartGlow: '#ff6b9d',
@@ -99,31 +106,31 @@ export const theme = {
     round: 999,
   },
   
-  // Shadows - Glowing effects for dark theme
+  // Shadows
   shadows: {
     small: {
-      shadowColor: '#8b7aff',
+      shadowColor: '#000000',
       shadowOffset: { width: 0, height: 2 },
       shadowOpacity: 0.2,
       shadowRadius: 4,
       elevation: 2,
     },
     medium: {
-      shadowColor: '#8b7aff',
+      shadowColor: '#000000',
       shadowOffset: { width: 0, height: 4 },
       shadowOpacity: 0.3,
       shadowRadius: 8,
       elevation: 4,
     },
     large: {
-      shadowColor: '#8b7aff',
+      shadowColor: '#000000',
       shadowOffset: { width: 0, height: 8 },
       shadowOpacity: 0.4,
       shadowRadius: 16,
       elevation: 8,
     },
     glow: {
-      shadowColor: '#4dffaa',
+      shadowColor: '#000000',
       shadowOffset: { width: 0, height: 0 },
       shadowOpacity: 0.5,
       shadowRadius: 12,

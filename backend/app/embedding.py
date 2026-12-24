@@ -61,8 +61,7 @@ class EmbeddingService:
             
             # Convert to bytes for storage
             return embedding.tobytes()
-        except Exception as e:
-            print(f"Error in create_embedding: {type(e).__name__}: {str(e)}")
+        except Exception:
             raise
     
     @staticmethod

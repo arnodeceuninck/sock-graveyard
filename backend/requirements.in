@@ -1,0 +1,25 @@
+# Direct dependencies. After a change, refresh the pinned list that the image installs:
+#   uv pip compile requirements.in -o requirements.txt --python-version 3.11 --python-platform linux --torch-backend cpu --emit-index-url
+fastapi>=0.128
+uvicorn[standard]
+sqlalchemy>=2.0,<2.1  # 2.1 looks for a different PostgreSQL driver
+alembic
+psycopg2-binary
+python-multipart
+pyjwt>=2.10
+passlib[argon2]
+pydantic>=2
+pydantic-settings>=2
+pillow
+numpy
+torch
+torchvision
+rembg[cpu]
+google-auth
+requests
+scikit-learn
+opentelemetry-sdk
+opentelemetry-exporter-otlp
+opentelemetry-instrumentation-fastapi
+opentelemetry-instrumentation-sqlalchemy
+opentelemetry-instrumentation-requests

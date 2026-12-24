@@ -14,7 +14,6 @@ import * as Google from 'expo-auth-session/providers/google';
 import * as WebBrowser from 'expo-web-browser';
 import { makeRedirectUri } from 'expo-auth-session';
 import { useAuth } from '../contexts/AuthContext';
-import { authAPI, saveToken } from '../services/api';
 import { theme, SOCK_EMOJIS } from '../theme';
 import { Alert } from '../utils/alert';
 
@@ -78,17 +77,25 @@ export default function LoginScreen({ navigation }: any) {
     >
       <ScrollView contentContainerStyle={styles.scrollContent}>
         <View style={styles.content}>
-          <Image
-            source={require('../../assets/banner.png')}
-            style={styles.banner}
-            resizeMode="contain"
-          />
+          <TouchableOpacity
+            onPress={() => navigation.navigate('Landing')}
+            disabled={Platform.OS !== 'web'}
+            accessibilityLabel="Sock Graveyard front page"
+          >
+            <Image
+              source={require('../../assets/banner.png')}
+              style={styles.banner}
+              resizeMode="contain"
+            />
+          </TouchableOpacity>
           <Text style={styles.title}>Sock Graveyard</Text>
-          <Text style={styles.subtitle}>Login to prevent your lost socks from dying alone</Text>
+          <Text style={styles.subtitle}>Log in to visit your socks</Text>
 
           <View style={styles.form}>
             <TextInput
               style={styles.input}
+              accessibilityLabel="Email"
+              autoComplete="email"
               placeholder="Email"
               placeholderTextColor={theme.colors.textMuted}
               value={email}
@@ -100,11 +107,14 @@ export default function LoginScreen({ navigation }: any) {
 
             <TextInput
               style={styles.input}
+              accessibilityLabel="Password"
+              autoComplete="current-password"
               placeholder="Password"
               placeholderTextColor={theme.colors.textMuted}
               value={password}
               onChangeText={setPassword}
               secureTextEntry
+              onSubmitEditing={handleLogin}
               autoCapitalize="none"
             />
 
@@ -114,13 +124,13 @@ export default function LoginScreen({ navigation }: any) {
               disabled={isLoading}
             >
               <Text style={styles.buttonText}>
-                {isLoading ? 'Logging in...' : 'Login'}
+                {isLoading ? 'Logging in...' : 'Log in'}
               </Text>
             </TouchableOpacity>
 
             <View style={styles.divider}>
               <View style={styles.dividerLine} />
-              <Text style={styles.dividerText}>OR</Text>
+              <Text style={styles.dividerText}>or</Text>
               <View style={styles.dividerLine} />
             </View>
 
@@ -142,7 +152,7 @@ export default function LoginScreen({ navigation }: any) {
               style={styles.linkButton}
               onPress={() => navigation.navigate('Register')}
             >
-              <Text style={styles.linkText}>Don't have an account? Register</Text>
+              <Text style={styles.linkText}>No account yet? Start your graveyard</Text>
             </TouchableOpacity>
 
             <View style={styles.legalLinks}>
@@ -173,6 +183,9 @@ const styles = StyleSheet.create({
     flex: 1,
     justifyContent: 'center',
     padding: theme.spacing.lg,
+    width: '100%',
+    maxWidth: 460,
+    alignSelf: 'center',
   },
   banner: {
     width: '100%',
@@ -182,19 +195,16 @@ const styles = StyleSheet.create({
   },
   title: {
     ...theme.typography.h1,
+    ...(theme.fonts.display && { fontFamily: theme.fonts.display, fontSize: 44, lineHeight: 48 }),
     textAlign: 'center',
     marginBottom: theme.spacing.sm,
     color: theme.colors.primary,
-    textShadowColor: theme.colors.ghostGlow,
-    textShadowOffset: { width: 0, height: 0 },
-    textShadowRadius: 20,
   },
   subtitle: {
     fontSize: 16,
     textAlign: 'center',
     marginBottom: theme.spacing.xxl,
     color: theme.colors.textSecondary,
-    fontStyle: 'italic',
   },
   form: {
     width: '100%',
@@ -281,77 +291,5 @@ const styles = StyleSheet.create({
   legalSeparator: {
     color: theme.colors.textMuted,
     fontSize: 12,
-  },
-  modalOverlay: {
-    flex: 1,
-    backgroundColor: 'rgba(0, 0, 0, 0.8)',
-    justifyContent: 'center',
-    alignItems: 'center',
-  },
-  modalContent: {
-    backgroundColor: theme.colors.surface,
-    borderRadius: theme.borderRadius.lg,
-    padding: theme.spacing.xl,
-    width: '85%',
-    maxWidth: 400,
-    borderWidth: 2,
-    borderColor: theme.colors.primary,
-  },
-  modalTitle: {
-    ...theme.typography.h2,
-    color: theme.colors.primary,
-    textAlign: 'center',
-    marginBottom: theme.spacing.sm,
-  },
-  modalSubtitle: {
-    fontSize: 16,
-    color: theme.colors.textSecondary,
-    textAlign: 'center',
-    marginBottom: theme.spacing.xl,
-  },
-  checkboxContainer: {
-    marginBottom: theme.spacing.lg,
-  },
-  checkboxRow: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    marginBottom: theme.spacing.md,
-  },
-  checkboxBox: {
-    width: 24,
-    height: 24,
-    borderWidth: 2,
-    borderColor: theme.colors.tombstone,
-    borderRadius: 4,
-    marginRight: theme.spacing.sm,
-    justifyContent: 'center',
-    alignItems: 'center',
-  },
-  checkboxChecked: {
-    backgroundColor: theme.colors.primary,
-    borderColor: theme.colors.primary,
-  },
-  checkboxMark: {
-    color: theme.colors.textInverse,
-    fontSize: 16,
-    fontWeight: 'bold',
-  },
-  checkboxText: {
-    flex: 1,
-    fontSize: 14,
-    color: theme.colors.text,
-  },
-  linkTextInline: {
-    color: theme.colors.accent,
-    textDecorationLine: 'underline',
-  },
-  modalCancelButton: {
-    marginTop: theme.spacing.md,
-    alignItems: 'center',
-    padding: theme.spacing.sm,
-  },
-  modalCancelText: {
-    color: theme.colors.textMuted,
-    fontSize: 14,
   },
 });

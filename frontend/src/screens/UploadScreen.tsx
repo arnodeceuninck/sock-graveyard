@@ -10,7 +10,7 @@ import {
   Platform,
 } from 'react-native';
 import * as ImagePicker from 'expo-image-picker';
-import { socksAPI, getToken, getTokenSync } from '../services/api';
+import { socksAPI, getImageToken, getImageTokenSync } from '../services/api';
 import { SockMatch } from '../types';
 import SimilarSocksList from '../components/SimilarSocksList';
 import GravestoneWithSock from '../components/GravestoneWithSock';
@@ -125,13 +125,13 @@ export default function UploadScreen({ navigation }: any) {
       // Get auth token for image URLs
       if (Platform.OS === 'web') {
         try {
-          const token = getTokenSync();
+          const token = getImageTokenSync();
           setAuthToken(token);
         } catch (e) {
           // Token retrieval failed
         }
       } else {
-        const token = await getToken();
+        const token = await getImageToken();
         setAuthToken(token || '');
       }
       

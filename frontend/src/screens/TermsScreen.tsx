@@ -1,6 +1,6 @@
 import React from 'react';
-import { ScrollView, StyleSheet, View } from 'react-native';
-import { WebView } from 'react-native-webview';
+import { StyleSheet, View } from 'react-native';
+import HtmlDocument from '../components/HtmlDocument';
 import { theme } from '../theme';
 
 export default function TermsScreen() {
@@ -16,6 +16,8 @@ export default function TermsScreen() {
       font-family: system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
       line-height: 1.6;
       padding: 1rem;
+      max-width: 44rem;
+      margin: 0 auto;
       color: ${theme.colors.text};
       background-color: ${theme.colors.background};
     }
@@ -120,11 +122,7 @@ These Terms of Service are governed by and construed in accordance with the laws
 
   return (
     <View style={styles.container}>
-      <WebView
-        originWhitelist={['*']}
-        source={{ html: htmlContent }}
-        style={styles.webview}
-      />
+      <HtmlDocument html={htmlContent} title="Terms of Service" />
     </View>
   );
 }
@@ -133,8 +131,5 @@ const styles = StyleSheet.create({
   container: {
     flex: 1,
     backgroundColor: theme.colors.background,
-  },
-  webview: {
-    flex: 1,
   },
 });

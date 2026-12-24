@@ -31,6 +31,6 @@ const getDevApiUrl = () => {
 // On mobile (Expo Go), use the development machine's IP and port
 // For production builds, use the production domain
 export const API_BASE_URL = process.env.API_BASE_URL || 
-  (process.env.NODE_ENV === 'production' 
+  (process.env.NODE_ENV === 'production' && Platform.OS !== 'web'
     ? 'https://socks.arnodece.com/api' 
     : getDevApiUrl());
