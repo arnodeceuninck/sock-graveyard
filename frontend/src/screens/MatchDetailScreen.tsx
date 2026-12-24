@@ -1,365 +1,124 @@
-import React, { useState, useEffect } from 'react';
-import {
-  View,
-  Text,
-  StyleSheet,
-  ScrollView,
-  ActivityIndicator,
-  Platform,
-  TouchableOpacity,
-} from 'react-native';
-import { Image } from 'react-native';
-import { matchesAPI, socksAPI, getImageToken, getImageTokenSync } from '../services/api';
+import React, { useEffect, useState } from 'react';
+import { ScrollView, StyleSheet, View, useWindowDimensions } from 'react-native';
+import Clothesline from '../components/Clothesline';
+import { Body, Button, Loading, TextButton, Title, pageEdge } from '../components/ui';
+import { useImageToken } from '../hooks/useImageToken';
+import { matchesAPI } from '../services/api';
 import { Match } from '../types';
-import { theme, GHOST_EMOJIS, SOCK_EMOJIS } from '../theme';
+import { theme } from '../theme';
 import { Alert } from '../utils/alert';
+import { formatDate } from '../utils/dates';
 
 export default function MatchDetailScreen({ route, navigation }: any) {
   const { matchId } = route.params;
   const [match, setMatch] = useState<Match | null>(null);
-  const [isLoading, setIsLoading] = useState(true);
-  const [authToken, setAuthToken] = useState<string>('');
+  const [failed, setFailed] = useState(false);
+  const token = useImageToken();
+  const { width } = useWindowDimensions();
+
+  const goToReunions = () => navigation.navigate('MainTabs', { screen: 'Matches' });
 
   useEffect(() => {
-    loadMatch();
+    setMatch(null);
+    setFailed(false);
+    matchesAPI.get(matchId).then(setMatch, (error) => {
+      console.error('Failed to load pair:', error);
+      setFailed(true);
+    });
   }, [matchId]);
 
-  const loadMatch = async () => {
-    try {
-      // Get auth token for image URLs
-      if (Platform.OS === 'web') {
-        try {
-          const token = getImageTokenSync();
-          setAuthToken(token ?? '');
-        } catch (e) {
-          // Token retrieval failed
-        }
-      } else {
-        const token = await getImageToken();
-        setAuthToken(token ?? '');
+  const undo = (keepSocks: boolean) => {
+    const action = async () => {
+      try {
+        await matchesAPI.delete(matchId, keepSocks);
+        goToReunions();
+      } catch (error: any) {
+        Alert.alert('That did not work', error.response?.data?.detail || 'Try again in a moment.');
       }
-      
-      const data = await matchesAPI.get(matchId);
-      setMatch(data);
-    } catch (error: any) {
-      Alert.alert('Error', 'Failed to load match details');
-      navigation.goBack();
-    } finally {
-      setIsLoading(false);
-    }
+    };
+    Alert.alert(
+      keepSocks ? 'Separate this pair?' : 'Remove both socks?',
+      keepSocks ? 'Both socks go back to your graveyard.' : 'Both socks and their photos are deleted for good.',
+      [
+        { text: 'Cancel', style: 'cancel' },
+        { text: keepSocks ? 'Separate' : 'Remove', style: 'destructive', onPress: action },
+      ]
+    );
   };
 
-  const formatDate = (dateString: string) => {
-    const date = new Date(dateString);
-    return date.toLocaleDateString('en-US', {
-      weekday: 'long',
-      year: 'numeric',
-      month: 'long',
-      day: 'numeric',
-    });
-  };
+  const edge = pageEdge(width);
 
-  const formatTime = (dateString: string) => {
-    const date = new Date(dateString);
-    return date.toLocaleTimeString('en-US', {
-      hour: '2-digit',
-      minute: '2-digit',
-    });
-  };
-
-  const handleDelete = (decouple: boolean) => {
-    if (!match) return;
-
-    const title = decouple ? 'Decouple Match' : 'Delete Match';
-    const message = decouple
-      ? 'This will break the match and move both socks back to singles. The socks will not be deleted.'
-      : 'This will permanently delete both socks and the match. This action cannot be undone.';
-
-    Alert.alert(title, message, [
-      {
-        text: 'Cancel',
-        style: 'cancel',
-      },
-      {
-        text: decouple ? 'Decouple' : 'Delete',
-        style: 'destructive',
-        onPress: async () => {
-          try {
-            await matchesAPI.delete(match.id, decouple);
-            navigation.goBack();
-          } catch (error: any) {
-            Alert.alert('Error', error.message || 'Failed to delete match');
-          }
-        },
-      },
-    ]);
-  };
-
-  if (isLoading) {
+  if (failed) {
     return (
-      <View style={styles.centerContainer}>
-        <Image
-          source={require('../../assets/matches.png')}
-          style={styles.loadingIcon}
-          cachePolicy="memory-disk"
-          contentFit="contain"
-        />
-        <ActivityIndicator size="large" color={theme.colors.ghostWhite} />
-        <Text style={styles.loadingText}>Summoning soul mates...</Text>
+      <View style={[styles.page, { paddingHorizontal: edge, paddingTop: 24 }]}>
+        <Title>This line is empty</Title>
+        <Body style={styles.text}>The pair was separated, or it could not be loaded.</Body>
+        <Button label="Back to your reunions" onPress={goToReunions} />
       </View>
     );
   }
-
-  if (!match) {
-    return (
-      <View style={styles.centerContainer}>
-        <Text style={styles.errorText}>Match not found</Text>
-      </View>
-    );
+  if (!match || token === null) {
+    return <Loading label="Taking in the laundry..." />;
   }
+
+  const size = Math.min(230, (width - edge * 2 - 12) / 2);
 
   return (
-    <ScrollView style={styles.container}>
-      <View style={styles.header}>
-        <Image
-          source={require('../../assets/matches.png')}
-          style={styles.headerIcon}
-          cachePolicy="memory-disk"
-          contentFit="contain"
-        />
-        <Text style={styles.title}>Soul Mates #{match.user_sequence_id}</Text>
-        <Text style={styles.subtitle}>Forever United</Text>
+    <ScrollView style={styles.page} contentContainerStyle={styles.content}>
+      <View style={{ paddingHorizontal: edge }}>
+        <Title>Pair {match.user_sequence_id}</Title>
+        <Body style={styles.text}>Reunited on {formatDate(match.matched_at)}.</Body>
       </View>
 
-      <View style={styles.section}>
-        <Text style={styles.sectionTitle}>{SOCK_EMOJIS.pair} Reunited Souls</Text>
-        
-        <View style={styles.socksContainer}>
-          <View style={styles.sockContainer}>
-            <Image
-              source={{ uri: socksAPI.getImageUrl(match.sock1.id, authToken) }}
-              style={styles.sockImage}
-              cachePolicy="memory-disk"
-              contentFit="cover"
-              transition={200}
-              priority="high"
-            />
-            <Text style={styles.sockLabel}>Soul #{match.sock1.user_sequence_id}</Text>
-            <Text style={styles.sockDate}>
-              Entered {formatDate(match.sock1.created_at)}
-            </Text>
+      <Clothesline sockIds={[match.sock1.id, match.sock2.id]} token={token} size={size} />
+      <View style={styles.names}>
+        {[match.sock1, match.sock2].map((sock) => (
+          <View key={sock.id} style={{ width: size }}>
+            <Body style={styles.name}>Sock {sock.user_sequence_id}</Body>
+            <Body style={styles.date}>Buried on {formatDate(sock.created_at)}</Body>
           </View>
-
-          <View style={styles.sockContainer}>
-            <Image
-              source={{ uri: socksAPI.getImageUrl(match.sock2.id, authToken) }}
-              style={styles.sockImage}
-              cachePolicy="memory-disk"
-              contentFit="cover"
-              transition={200}
-              priority="high"
-            />
-            <Text style={styles.sockLabel}>Soul #{match.sock2.user_sequence_id}</Text>
-            <Text style={styles.sockDate}>
-              Entered {formatDate(match.sock2.created_at)}
-            </Text>
-          </View>
-        </View>
+        ))}
       </View>
 
-      <View style={styles.section}>
-        <Text style={styles.sectionTitle}>{SOCK_EMOJIS.sparkle} Reunion Record</Text>
-        
-        <View style={styles.detailRow}>
-          <Text style={styles.detailLabel}>United:</Text>
-          <Text style={styles.detailValue}>{formatDate(match.matched_at)}</Text>
-        </View>
-
-        <View style={styles.detailRow}>
-          <Text style={styles.detailLabel}>Time of Reunion:</Text>
-          <Text style={styles.detailValue}>{formatTime(match.matched_at)}</Text>
-        </View>
-      </View>
-
-      <View style={styles.actionsSection}>
-        <Text style={styles.sectionTitle}>⚠️ Actions</Text>
-        
-        <TouchableOpacity
-          style={styles.decoupleButton}
-          onPress={() => handleDelete(true)}
-        >
-          <Text style={styles.decoupleButtonText}>
-            🔗 Separate Souls
-          </Text>
-          <Text style={styles.buttonSubtext}>
-            Return both to wandering
-          </Text>
-        </TouchableOpacity>
-
-        <TouchableOpacity
-          style={styles.deleteButton}
-          onPress={() => handleDelete(false)}
-        >
-          <Text style={styles.deleteButtonText}>
-            ☠️ Release Forever
-          </Text>
-          <Text style={styles.buttonSubtext}>
-            Permanently remove both souls
-          </Text>
-        </TouchableOpacity>
+      <View style={[styles.actions, { paddingHorizontal: edge }]}>
+        <Button label="Separate them" kind="outline" onPress={() => undo(true)} />
+        <Body>Not a pair after all? Both go back to your graveyard.</Body>
+        <TextButton label="Remove both socks" danger onPress={() => undo(false)} />
       </View>
     </ScrollView>
   );
 }
 
 const styles = StyleSheet.create({
-  container: {
+  page: {
     flex: 1,
     backgroundColor: theme.colors.background,
   },
-  centerContainer: {
-    flex: 1,
-    justifyContent: 'center',
-    alignItems: 'center',
-    backgroundColor: theme.colors.background,
+  content: {
+    paddingTop: 24,
+    paddingBottom: 48,
   },
-  loadingIcon: {
-    width: 72,
-    height: 72,
-    marginBottom: theme.spacing.md,
+  text: {
+    marginTop: 8,
+    marginBottom: 24,
   },
-  loadingText: {
-    marginTop: theme.spacing.md,
-    color: theme.colors.textSecondary,
-    fontSize: 16,
-  },
-  errorText: {
-    fontSize: 16,
-    color: theme.colors.textMuted,
-  },
-  header: {
-    alignItems: 'center',
-    padding: theme.spacing.xl,
-    backgroundColor: theme.colors.surface,
-    borderBottomWidth: 2,
-    borderBottomColor: theme.colors.ghostWhite,
-  },
-  headerIcon: {
-    width: 80,
-    height: 80,
-    marginBottom: theme.spacing.md,
-  },
-  title: {
-    ...theme.typography.h1,
-    color: theme.colors.ghostWhite,
-    marginBottom: theme.spacing.xs,
-    textShadowColor: 'rgba(240, 240, 255, 0.3)',
-    textShadowOffset: { width: 0, height: 0 },
-    textShadowRadius: 15,
-  },
-  subtitle: {
-    fontSize: 16,
-    color: theme.colors.textSecondary,
-    fontStyle: 'italic',
-  },
-  section: {
-    backgroundColor: theme.colors.surface,
-    borderRadius: theme.borderRadius.md,
-    padding: theme.spacing.lg,
-    margin: theme.spacing.md,
-    borderWidth: 1,
-    borderColor: theme.colors.tombstone,
-  },
-  sectionTitle: {
-    ...theme.typography.h3,
-    color: theme.colors.ghostWhite,
-    marginBottom: theme.spacing.md,
-  },
-  socksContainer: {
+  names: {
     flexDirection: 'row',
-    justifyContent: 'space-around',
+    justifyContent: 'center',
+    gap: 12,
+    marginTop: 12,
   },
-  sockContainer: {
-    alignItems: 'center',
-    flex: 1,
-    margin: theme.spacing.xs,
-  },
-  sockImage: {
-    width: 150,
-    height: 150,
-    borderRadius: theme.borderRadius.md,
-    backgroundColor: theme.colors.surfaceLight,
-    marginBottom: theme.spacing.sm,
-    borderWidth: 2,
-    borderColor: theme.colors.tombstone,
-  },
-  sockLabel: {
-    fontSize: 16,
+  name: {
+    textAlign: 'center',
     fontWeight: '600',
-    color: theme.colors.primary,
-    marginBottom: theme.spacing.xs,
+    fontSize: 21,
+    color: theme.colors.text,
   },
-  sockDate: {
-    fontSize: 12,
-    color: theme.colors.textMuted,
+  date: {
     textAlign: 'center',
   },
-  detailRow: {
-    flexDirection: 'row',
-    justifyContent: 'space-between',
-    paddingVertical: theme.spacing.sm,
-    borderBottomWidth: 1,
-    borderBottomColor: theme.colors.tombstone,
-  },
-  detailLabel: {
-    fontSize: 14,
-    color: theme.colors.textMuted,
-  },
-  detailValue: {
-    fontSize: 14,
-    color: theme.colors.text,
-    fontWeight: '500',
-    textAlign: 'right',
-    flex: 1,
-    marginLeft: theme.spacing.sm,
-  },
-  actionsSection: {
-    backgroundColor: theme.colors.surface,
-    borderRadius: theme.borderRadius.md,
-    padding: theme.spacing.lg,
-    margin: theme.spacing.md,
-    borderWidth: 1,
-    borderColor: theme.colors.tombstone,
-  },
-  decoupleButton: {
-    backgroundColor: theme.colors.warning,
-    borderRadius: theme.borderRadius.md,
-    padding: theme.spacing.md,
-    alignItems: 'center',
-    marginBottom: theme.spacing.sm,
-    ...theme.shadows.medium,
-  },
-  deleteButton: {
-    backgroundColor: theme.colors.danger,
-    borderRadius: theme.borderRadius.md,
-    padding: theme.spacing.md,
-    alignItems: 'center',
-    ...theme.shadows.medium,
-  },
-  decoupleButtonText: {
-    color: theme.colors.textInverse,
-    fontSize: 16,
-    fontWeight: '600',
-    marginBottom: theme.spacing.xs,
-  },
-  deleteButtonText: {
-    color: theme.colors.ghostWhite,
-    fontSize: 16,
-    fontWeight: '600',
-    marginBottom: theme.spacing.xs,
-  },
-  buttonSubtext: {
-    color: 'rgba(255, 255, 255, 0.9)',
-    fontSize: 12,
+  actions: {
+    gap: 8,
+    marginTop: 44,
   },
 });

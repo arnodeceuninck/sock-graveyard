@@ -20,7 +20,7 @@ from app.database import get_db
 from app.models import User, Sock, Match
 from app.schemas import SockResponse, SockMatch, MatchCreate, MatchResponse
 from app.auth import get_current_user, get_image_user
-from app.images import InvalidImage, clean_image, delete_sock_images, save_clean
+from app.images import InvalidImage, clean_image, cutout_thumbnail, delete_sock_images, save_clean
 from app.embedding import get_embedding_service, EmbeddingService
 from app.config import get_settings
 from app.logging_config import setup_logging, log_with_context, log_error
@@ -464,6 +464,7 @@ def get_sock_image(
 @router.get("/{sock_id}/image-no-bg")
 def get_sock_image_no_bg(
     sock_id: int,
+    thumbnail: bool = Query(False, description="Return a small version (max 480px)"),
     current_user: User = Depends(get_image_user),
     db: Session = Depends(get_db)
 ):
@@ -477,13 +478,15 @@ def get_sock_image_no_bg(
             detail="Background-removed image file not found"
         )
     
+    path = cutout_thumbnail(sock.image_no_bg_path) if thumbnail else sock.image_no_bg_path
+    
     # Generate ETag based on file modification time
-    file_mtime = os.path.getmtime(sock.image_no_bg_path)
-    etag = hashlib.md5(f"{sock_id}-{file_mtime}".encode()).hexdigest()
+    file_mtime = os.path.getmtime(path)
+    etag = hashlib.md5(f"{sock_id}-{thumbnail}-{file_mtime}".encode()).hexdigest()
     
     # Return file with cache headers and CORS headers for web compatibility
     return FileResponse(
-        sock.image_no_bg_path,
+        path,
         headers={
             **IMAGE_HEADERS,
             "ETag": etag,

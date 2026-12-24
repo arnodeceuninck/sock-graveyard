@@ -1,10 +1,11 @@
 import React from 'react';
 import { NavigationContainer, LinkingOptions, getStateFromPath } from '@react-navigation/native';
 import { createNativeStackNavigator } from '@react-navigation/native-stack';
-import { createBottomTabNavigator } from '@react-navigation/bottom-tabs';
-import { TouchableOpacity, Text, Image, Platform } from 'react-native';
+import { BottomTabBar, createBottomTabNavigator } from '@react-navigation/bottom-tabs';
+import { Image, Platform } from 'react-native';
 import { useAuth } from '../contexts/AuthContext';
-import { theme, GHOST_EMOJIS, SOCK_EMOJIS } from '../theme';
+import TopBar, { TABS, useWideLayout } from '../components/TopBar';
+import { theme } from '../theme';
 
 // Screens
 import LandingScreen from '../screens/LandingScreen';
@@ -53,104 +54,50 @@ const documentTitle = {
       : `${options?.title ?? route.name} | Sock Graveyard`,
 };
 
+const TAB_ICONS: Record<string, any> = {
+  Upload: require('../../assets/upload.png'),
+  Socks: require('../../assets/single.png'),
+  Matches: require('../../assets/matches.png'),
+};
+
+const TAB_SCREENS: Record<string, React.ComponentType<any>> = {
+  Upload: UploadScreen,
+  Socks: SocksScreen,
+  Matches: MatchesScreen,
+};
+
 function MainTabs() {
-  const { logout } = useAuth();
+  const wide = useWideLayout();
 
   return (
     <Tab.Navigator
-      screenOptions={{
-        tabBarActiveTintColor: theme.colors.accent,
-        tabBarInactiveTintColor: theme.colors.textMuted,
-        tabBarStyle: {
-          backgroundColor: theme.colors.surface,
-          borderTopColor: theme.colors.tombstone,
-          borderTopWidth: 1,
-        },
-        headerStyle: {
-          backgroundColor: theme.colors.surface,
-        },
-        headerTintColor: theme.colors.primary,
-        headerShadowVisible: true,
-      }}
+      // On a wide screen the menu is in the top bar
+      tabBar={(props) => (wide ? null : <BottomTabBar {...props} />)}
+      screenOptions={({ route }) => ({
+        header: ({ navigation }) => <TopBar navigation={navigation} active={route.name} />,
+        tabBarActiveTintColor: theme.colors.primary,
+        tabBarInactiveTintColor: theme.colors.textSecondary,
+        tabBarLabelStyle: { fontFamily: theme.fonts.body, fontSize: 15 },
+        tabBarStyle: { ...(isWeb && { height: 62, paddingTop: 6, paddingBottom: 6 }), backgroundColor: theme.colors.background, borderTopColor: theme.colors.surfaceLight },
+        tabBarIcon: ({ focused }) => (
+          <Image source={TAB_ICONS[route.name]} style={{ width: 28, height: 28, opacity: focused ? 1 : 0.6 }} resizeMode="contain" />
+        ),
+      })}
     >
-      <Tab.Screen
-        name="Upload"
-        component={UploadScreen}
-        options={{
-          tabBarLabel: 'Upload',
-          tabBarIcon: ({ color, focused }) => (
-            <Image
-              source={require('../../assets/upload.png')}
-              style={{
-                width: 28,
-                height: 28,
-                opacity: focused ? 1 : 0.6,
-              }}
-            />
-          ),
-          headerRight: () => (
-            <TouchableOpacity
-              onPress={logout}
-              style={{ marginRight: 15 }}
-            >
-              <Text style={{ color: theme.colors.danger, fontSize: 16 }}>Logout</Text>
-            </TouchableOpacity>
-          ),
-        }}
-      />
-      <Tab.Screen
-        name="Socks"
-        component={SocksScreen}
-        options={{
-          tabBarLabel: 'Singles',
-          tabBarIcon: ({ color, focused }) => (
-            <Image
-              source={require('../../assets/single.png')}
-              style={{
-                width: 28,
-                height: 28,
-                opacity: focused ? 1 : 0.6,
-              }}
-            />
-          ),
-          headerRight: () => (
-            <TouchableOpacity
-              onPress={logout}
-              style={{ marginRight: 15 }}
-            >
-              <Text style={{ color: theme.colors.danger, fontSize: 16 }}>Logout</Text>
-            </TouchableOpacity>
-          ),
-        }}
-      />
-      <Tab.Screen
-        name="Matches"
-        component={MatchesScreen}
-        options={{
-          tabBarLabel: 'Reunions',
-          tabBarIcon: ({ color, focused }) => (
-            <Image
-              source={require('../../assets/matches.png')}
-              style={{
-                width: 28,
-                height: 28,
-                opacity: focused ? 1 : 0.6,
-              }}
-            />
-          ),
-          headerRight: () => (
-            <TouchableOpacity
-              onPress={logout}
-              style={{ marginRight: 15 }}
-            >
-              <Text style={{ color: theme.colors.danger, fontSize: 16 }}>Logout</Text>
-            </TouchableOpacity>
-          ),
-        }}
-      />
+      {TABS.map((tab) => (
+        <Tab.Screen key={tab.name} name={tab.name} component={TAB_SCREENS[tab.name]} options={{ title: tab.label }} />
+      ))}
     </Tab.Navigator>
   );
 }
+
+const legalHeader = {
+  headerShown: true,
+  headerStyle: { backgroundColor: theme.colors.background },
+  headerTintColor: theme.colors.text,
+  headerTitleStyle: { fontFamily: theme.fonts.body },
+  headerShadowVisible: false,
+};
 
 function AuthStack() {
   return (
@@ -162,30 +109,8 @@ function AuthStack() {
       {isWeb && <Stack.Screen name="Landing" component={LandingScreen} />}
       <Stack.Screen name="Login" component={LoginScreen} options={{ title: 'Log in' }} />
       <Stack.Screen name="Register" component={RegisterScreen} options={{ title: 'Create an account' }} />
-      <Stack.Screen 
-        name="Terms" 
-        component={TermsScreen}
-        options={{
-          headerShown: true,
-          title: 'Terms of Service',
-          headerStyle: {
-            backgroundColor: theme.colors.surface,
-          },
-          headerTintColor: theme.colors.primary,
-        }}
-      />
-      <Stack.Screen 
-        name="PrivacyPolicy" 
-        component={PrivacyPolicyScreen}
-        options={{
-          headerShown: true,
-          title: 'Privacy Policy',
-          headerStyle: {
-            backgroundColor: theme.colors.surface,
-          },
-          headerTintColor: theme.colors.primary,
-        }}
-      />
+      <Stack.Screen name="Terms" component={TermsScreen} options={{ ...legalHeader, title: 'Terms of Service' }} />
+      <Stack.Screen name="PrivacyPolicy" component={PrivacyPolicyScreen} options={{ ...legalHeader, title: 'Privacy Policy' }} />
     </Stack.Navigator>
   );
 }
@@ -202,24 +127,20 @@ function MainStack() {
         name="SockDetail"
         component={SockDetailScreen}
         options={{
-          title: 'Soul Details',
-          headerStyle: {
-            backgroundColor: theme.colors.surface,
-          },
-          headerTintColor: theme.colors.primary,
+          title: 'Sock',
+          header: ({ navigation }) => <TopBar navigation={navigation} back={{ label: 'Back', tab: 'Socks' }} />,
         }}
       />
       <Stack.Screen
         name="MatchDetail"
         component={MatchDetailScreen}
         options={{
-          title: 'Soul Mates',
-          headerStyle: {
-            backgroundColor: theme.colors.surface,
-          },
-          headerTintColor: theme.colors.heartGlow,
+          title: 'Pair',
+          header: ({ navigation }) => <TopBar navigation={navigation} back={{ label: 'Back', tab: 'Matches' }} />,
         }}
       />
+      <Stack.Screen name="Terms" component={TermsScreen} options={{ ...legalHeader, title: 'Terms of Service' }} />
+      <Stack.Screen name="PrivacyPolicy" component={PrivacyPolicyScreen} options={{ ...legalHeader, title: 'Privacy Policy' }} />
     </Stack.Navigator>
   );
 }

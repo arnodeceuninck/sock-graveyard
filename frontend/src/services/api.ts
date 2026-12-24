@@ -373,22 +373,9 @@ export const socksAPI = {
   },
 
   // Get background-removed image URL with authentication token
-  getImageNoBgUrl: (sockId: number, token?: string): string => {
-    if (!token && isWeb) {
-      try {
-        token = getImageTokenSync() ?? undefined;
-      } catch (e) {
-        console.warn('[API] Could not get token synchronously');
-      }
-    }
-    
-    if (token) {
-      return `${API_BASE_URL}/singles/${sockId}/image-no-bg?token=${encodeURIComponent(token)}`;
-    }
-    
-    // Fallback without token (will fail auth but better than crashing)
-    return `${API_BASE_URL}/singles/${sockId}/image-no-bg`;
-  },
+  // The sock without its background, small enough to show many at once unless asked otherwise
+  getCutoutUrl: (sockId: number, token: string, full: boolean = false): string =>
+    `${API_BASE_URL}/singles/${sockId}/image-no-bg?token=${encodeURIComponent(token)}${full ? '' : '&thumbnail=true'}`,
 
   delete: async (sockId: number): Promise<void> => {
     await api.delete(`/singles/${sockId}`);

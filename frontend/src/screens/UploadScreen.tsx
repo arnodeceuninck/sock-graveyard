@@ -1,277 +1,142 @@
-import React, { useState, useRef, useEffect } from 'react';
-import {
-  View,
-  Text,
-  Image,
-  TouchableOpacity,
-  StyleSheet,
-  ScrollView,
-  ActivityIndicator,
-  Platform,
-} from 'react-native';
+import React, { useEffect, useRef, useState } from 'react';
+import { ActivityIndicator, Image, ScrollView, StyleSheet, View, useWindowDimensions } from 'react-native';
 import * as ImagePicker from 'expo-image-picker';
-import { socksAPI, getImageToken, getImageTokenSync } from '../services/api';
-import { SockMatch } from '../types';
 import SimilarSocksList from '../components/SimilarSocksList';
-import GravestoneWithSock from '../components/GravestoneWithSock';
-import { theme, GHOST_EMOJIS, SOCK_EMOJIS } from '../theme';
+import { Body, Button, Hill, Stone, TextButton, Title, alcoveSize, pageEdge } from '../components/ui';
+import { useImageToken } from '../hooks/useImageToken';
+import { socksAPI } from '../services/api';
+import { Sock, SockMatch } from '../types';
+import { theme } from '../theme';
 import { Alert } from '../utils/alert';
 
 export default function UploadScreen({ navigation }: any) {
-  const [selectedImage, setSelectedImage] = useState<string | null>(null);
+  const [photo, setPhoto] = useState<string | null>(null);
+  const [sock, setSock] = useState<Sock | null>(null);
+  const [lookalikes, setLookalikes] = useState<SockMatch[] | null>(null); // null: not looked yet
   const [isUploading, setIsUploading] = useState(false);
-  const [isSearching, setIsSearching] = useState(false);
-  const [similarSocks, setSimilarSocks] = useState<SockMatch[]>([]);
-  const [uploadedSockId, setUploadedSockId] = useState<number | null>(null);
-  const [showResults, setShowResults] = useState(false);
-  const [authToken, setAuthToken] = useState<string>('');
-  
-  const scrollViewRef = useRef<ScrollView>(null);
-  const imageContainerRef = useRef<View>(null);
+  const token = useImageToken();
+  const { width } = useWindowDimensions();
+  const scroll = useRef<ScrollView>(null);
 
-  // Scroll to the image when upload completes
   useEffect(() => {
-    if (uploadedSockId && !isUploading && imageContainerRef.current) {
-      // Small delay to ensure layout is complete
-      setTimeout(() => {
-        imageContainerRef.current?.measureLayout(
-          scrollViewRef.current as any,
-          (x, y) => {
-            scrollViewRef.current?.scrollTo({ y, animated: true });
-          },
-          () => {} // error callback
-        );
-      }, 300);
-    }
-  }, [uploadedSockId, isUploading]);
+    if (sock) scroll.current?.scrollTo({ y: 0, animated: true });
+  }, [sock]);
 
-  const pickImage = async () => {
-    const { status } = await ImagePicker.requestMediaLibraryPermissionsAsync();
-    
-    if (status !== 'granted') {
-      Alert.alert('Permission needed', 'We need camera roll permissions to upload sock images');
-      return;
-    }
-
-    const result = await ImagePicker.launchImageLibraryAsync({
-      mediaTypes: ImagePicker.MediaTypeOptions.Images,
-      allowsEditing: false,
-      quality: 0.8,
-    });
-
-    if (!result.canceled && result.assets[0]) {
-      const imageUri = result.assets[0].uri;
-      setSelectedImage(imageUri);
-      setSimilarSocks([]);
-      setShowResults(false);
-      setUploadedSockId(null);
-      setAuthToken('');
-      setIsUploading(false);
-      setIsSearching(false);
-      
-      // Automatically upload the image
-      await handleUpload(imageUri);
-    }
+  const reset = () => {
+    setPhoto(null);
+    setSock(null);
+    setLookalikes(null);
   };
 
-  const takePhoto = async () => {
-    const { status } = await ImagePicker.requestCameraPermissionsAsync();
-    
-    if (status !== 'granted') {
-      Alert.alert('Permission needed', 'We need camera permissions to take sock photos');
-      return;
-    }
-
-    const result = await ImagePicker.launchCameraAsync({
-      allowsEditing: false,
-      quality: 0.8,
-    });
-
-    if (!result.canceled && result.assets[0]) {
-      const imageUri = result.assets[0].uri;
-      setSelectedImage(imageUri);
-      setSimilarSocks([]);
-      setShowResults(false);
-      setUploadedSockId(null);
-      setAuthToken('');
-      setIsUploading(false);
-      setIsSearching(false);
-      
-      // Automatically upload the image
-      await handleUpload(imageUri);
-    }
-  };
-
-  const searchSimilar = async () => {
-    if (!selectedImage) return;
-
-    setIsSearching(true);
-    try {
-      const matches = await socksAPI.search(selectedImage);
-      setSimilarSocks(matches);
-      setShowResults(true);
-    } catch (error: any) {
-      Alert.alert('Search Failed', error.response?.data?.detail || 'Failed to search for similar socks');
-    } finally {
-      setIsSearching(false);
-    }
-  };
-
-  const handleUpload = async (imageUri: string) => {
-    if (!imageUri) return;
-
+  const bury = async (uri: string) => {
+    reset();
+    setPhoto(uri);
     setIsUploading(true);
     try {
-      // Get auth token for image URLs
-      if (Platform.OS === 'web') {
-        try {
-          const token = getImageTokenSync();
-          setAuthToken(token);
-        } catch (e) {
-          // Token retrieval failed
-        }
-      } else {
-        const token = await getImageToken();
-        setAuthToken(token || '');
-      }
-      
-      const sock = await socksAPI.upload(imageUri);
-      setUploadedSockId(sock.id);
-      
-      // Automatically search for similar socks using the stored embedding
+      const buried = await socksAPI.upload(uri);
+      setSock(buried);
       try {
-        const matches = await socksAPI.searchBySockId(sock.id);
-        setSimilarSocks(matches);
-        setShowResults(true);
-      } catch (searchError: any) {
-        // Search failure is non-critical
-        setShowResults(false);
+        setLookalikes(await socksAPI.searchBySockId(buried.id));
+      } catch (error) {
+        // The sock is safe; its own page can look again
+        console.warn('Could not look for lookalikes:', error);
       }
     } catch (error: any) {
-      Alert.alert('Upload Failed', error.response?.data?.detail || error.message || 'Failed to upload sock');
+      setPhoto(null);
+      const detail = error.response?.data?.detail;
+      Alert.alert('The burial failed', typeof detail === 'string' ? detail : 'Check your connection and try again.');
     } finally {
       setIsUploading(false);
     }
   };
 
-  const addToCollection = () => {
-    Alert.alert(
-      'Added to Collection',
-      'Your sock has been added to your collection',
-      [
-        {
-          text: 'View Collection',
-          onPress: () => {
-            setSelectedImage(null);
-            setSimilarSocks([]);
-            setShowResults(false);
-            navigation.navigate('Socks');
-          },
-        },
-        {
-          text: 'Upload Another',
-          onPress: () => {
-            setSelectedImage(null);
-            setSimilarSocks([]);
-            setShowResults(false);
-            setUploadedSockId(null);
-          },
-        },
-      ]
-    );
+  const pick = async (from: 'camera' | 'library') => {
+    const { status } = from === 'camera'
+      ? await ImagePicker.requestCameraPermissionsAsync()
+      : await ImagePicker.requestMediaLibraryPermissionsAsync();
+    if (status !== 'granted') {
+      Alert.alert(
+        'Permission needed',
+        from === 'camera'
+          ? 'Allow the camera in your settings to photograph a sock.'
+          : 'Allow access to your photos in your settings to choose one.'
+      );
+      return;
+    }
+
+    const options = { mediaTypes: ImagePicker.MediaTypeOptions.Images, allowsEditing: false, quality: 0.8 };
+    const result = from === 'camera'
+      ? await ImagePicker.launchCameraAsync(options)
+      : await ImagePicker.launchImageLibraryAsync(options);
+    if (!result.canceled && result.assets[0]) await bury(result.assets[0].uri);
   };
 
-  const viewSockDetail = (sockId: number) => {
-    navigation.navigate('SockDetail', { sockId });
-  };
+  const edge = pageEdge(width);
+  const wide = width >= 720;
+  const stone = wide ? 300 : Math.min(230, width - edge * 2);
 
-  const handleMatchCreated = (matchId: number) => {
-    // Clear the upload state so when user comes back, they see an empty upload page
-    setSelectedImage(null);
-    setSimilarSocks([]);
-    setShowResults(false);
-    setUploadedSockId(null);
-    
-    // Navigate to the match detail page
-    navigation.navigate('MatchDetail', { matchId });
-  };
+  let title = 'Bury a sock';
+  let text = 'Lay a single sock flat, on a surface with a different colour, and take its picture. It is then compared with every sock you buried before.';
+  if (isUploading) {
+    title = 'Digging...';
+    text = 'Your sock is being buried and compared with the others.';
+  } else if (sock) {
+    title = `Sock ${sock.user_sequence_id} is at rest`;
+    text = lookalikes?.length
+      ? 'It has its own headstone now. Check below whether its other half was already here.'
+      : 'It has its own headstone now. Nobody else is waiting here yet, so its other half still has to turn up.';
+  }
 
   return (
-    <ScrollView ref={scrollViewRef} style={styles.container}>
-      <View style={styles.content}>
-        <View style={styles.titleContainer}>
-          <Image
-            source={require('../../assets/upload.png')}
-            style={styles.titleIcon}
-          />
-          <Text style={styles.title}>Upload Socks</Text>
-        </View>
-        <Text style={styles.subtitle}>Photograph your single socks and give them peace</Text>
-
-        <View style={styles.buttonGroup}>
-          <TouchableOpacity style={styles.actionButton} onPress={takePhoto}>
-            <Image
-              source={require('../../assets/upload-from-camera.png')}
-              style={styles.actionButtonIcon}
-            />
-            <Text style={styles.actionButtonText}>Take Photo</Text>
-          </TouchableOpacity>
-
-          <TouchableOpacity style={styles.actionButton} onPress={pickImage}>
-            <Image
-              source={require('../../assets/upload-from-gallery.png')}
-              style={styles.actionButtonIcon}
-            />
-            <Text style={styles.actionButtonText}>From Gallery</Text>
-          </TouchableOpacity>
+    <ScrollView ref={scroll} style={styles.page} contentContainerStyle={styles.content}>
+      <View style={[styles.sky, wide && styles.skyWide, { paddingHorizontal: edge }]}>
+        <View style={[styles.words, wide && styles.wordsWide]}>
+          <Title>{title}</Title>
+          <Body style={styles.text}>{text}</Body>
+          {!isUploading && !sock && (
+            <View style={styles.choices}>
+              <Button label="Take a photo" onPress={() => pick('camera')} />
+              <Button label="Choose a photo" kind="outline" onPress={() => pick('library')} />
+            </View>
+          )}
+          {!isUploading && sock && (
+            <View style={styles.choices}>
+              <Button label="Bury another" onPress={reset} />
+              <Button label="Go to your graveyard" kind="outline" onPress={() => { reset(); navigation.navigate('Socks'); }} />
+            </View>
+          )}
         </View>
 
-        {selectedImage && (
-          <View ref={imageContainerRef} style={styles.imageContainer}>
-            {/* Always show original image */}
-            <Image source={{ uri: selectedImage }} style={styles.image} />
-            
+        <View style={styles.grave}>
+          <Stone width={stone} inscription={sock ? `No. ${sock.user_sequence_id}` : undefined}>
+            {photo && <Image source={{ uri: photo }} style={[styles.photo, alcoveSize(stone)]} />}
             {isUploading && (
-              <View style={styles.uploadingOverlay}>
-                <Image
-                  source={require('../../assets/upload.png')}
-                  style={styles.uploadingIcon}
-                />
+              <View style={styles.digging}>
                 <ActivityIndicator size="large" color={theme.colors.primary} />
-                <Text style={styles.uploadingText}>Entering the graveyard...</Text>
               </View>
             )}
-            
-            {uploadedSockId && !isUploading && (
-              <View style={styles.uploadedBadge}>
-                <Text style={styles.uploadedText}>✓ Laid to Rest</Text>
-              </View>
-            )}
-          </View>
-        )}
+          </Stone>
+        </View>
+        <View style={styles.hill} pointerEvents="none">
+          <Hill height={72} />
+        </View>
+      </View>
 
-        {showResults && (
-          <View style={styles.resultsContainer}>
-            <SimilarSocksList
-              matches={similarSocks}
-              onSockPress={viewSockDetail}
-              showNoMatchMessage={true}
-              sourceSockId={uploadedSockId || undefined}
-              onMatchCreated={handleMatchCreated}
-              authToken={authToken}
-            />
-          </View>
+      <View style={[styles.ground, { paddingHorizontal: edge }]}>
+        {sock && lookalikes && lookalikes.length > 0 && token !== null && (
+          <SimilarSocksList
+            matches={lookalikes}
+            sourceSockId={sock.id}
+            token={token}
+            onSockPress={(sockId) => navigation.navigate('SockDetail', { sockId })}
+            onMatchCreated={(matchId) => {
+              reset();
+              navigation.navigate('MatchDetail', { matchId });
+            }}
+          />
         )}
-
-        {isSearching && (
-          <View style={styles.loadingContainer}>
-            <Image
-              source={require('../../assets/single.png')}
-              style={styles.loadingIcon}
-            />
-            <ActivityIndicator size="large" color={theme.colors.primary} />
-            <Text style={styles.loadingText}>Seeking reunions...</Text>
-          </View>
+        {sock && lookalikes === null && !isUploading && (
+          <TextButton label="Look for its other half" onPress={() => navigation.navigate('SockDetail', { sockId: sock.id })} />
         )}
       </View>
     </ScrollView>
@@ -279,143 +144,68 @@ export default function UploadScreen({ navigation }: any) {
 }
 
 const styles = StyleSheet.create({
-  container: {
+  page: {
     flex: 1,
     backgroundColor: theme.colors.background,
   },
   content: {
-    padding: theme.spacing.lg,
+    flexGrow: 1,
   },
-  titleContainer: {
+  sky: {
+    paddingTop: 24,
+  },
+  skyWide: {
     flexDirection: 'row',
     alignItems: 'center',
-    justifyContent: 'center',
-    marginBottom: theme.spacing.sm,
-    gap: theme.spacing.sm,
-  },
-  titleIcon: {
-    width: 36,
-    height: 36,
-  },
-  title: {
-    ...theme.typography.h1,
-    color: theme.colors.primary,
-    textShadowColor: theme.colors.ghostGlow,
-    textShadowOffset: { width: 0, height: 0 },
-    textShadowRadius: 15,
-  },
-  subtitle: {
-    fontSize: 14,
-    color: theme.colors.textSecondary,
-    marginBottom: theme.spacing.lg,
-    textAlign: 'center',
-    fontStyle: 'italic',
-  },
-  buttonGroup: {
-    flexDirection: 'row',
     justifyContent: 'space-between',
-    marginBottom: theme.spacing.lg,
-    gap: theme.spacing.md,
+    gap: 48,
   },
-  actionButton: {
-    backgroundColor: theme.colors.surface,
-    borderRadius: theme.borderRadius.md,
-    padding: theme.spacing.lg,
+  words: {
+    zIndex: 1,
+  },
+  wordsWide: {
     flex: 1,
+    maxWidth: 540,
+    paddingBottom: 72,
+  },
+  text: {
+    marginTop: 8,
+    marginBottom: 20,
+  },
+  choices: {
+    flexDirection: 'row',
+    flexWrap: 'wrap',
+    gap: 12,
+  },
+  grave: {
+    zIndex: 1,
     alignItems: 'center',
-    borderWidth: 1,
-    borderColor: theme.colors.tombstone,
-    ...theme.shadows.medium,
+    marginTop: 28,
+    marginBottom: 8,
   },
-  actionButtonIcon: {
-    width: 48,
-    height: 48,
-    marginBottom: theme.spacing.sm,
-  },
-  actionButtonText: {
-    fontSize: 14,
-    color: theme.colors.text,
-    fontWeight: '600',
-  },
-  imageContainer: {
-    marginBottom: theme.spacing.lg,
-    position: 'relative',
-  },
-  image: {
-    width: '100%',
-    maxWidth: 400,
-    aspectRatio: 1,
-    borderRadius: theme.borderRadius.md,
-    marginBottom: theme.spacing.md,
-    alignSelf: 'center',
-    borderWidth: 2,
-    borderColor: theme.colors.tombstone,
-  },
-  gravestoneWrapper: {
-    marginBottom: theme.spacing.md,
-  },
-  uploadingOverlay: {
+  hill: {
     position: 'absolute',
-    top: 0,
     left: 0,
     right: 0,
-    bottom: theme.spacing.md,
-    backgroundColor: theme.colors.overlay,
-    borderRadius: theme.borderRadius.md,
+    bottom: 0,
+  },
+  photo: {
+    borderRadius: 4,
+  },
+  digging: {
+    position: 'absolute',
+    top: 0,
+    right: 0,
+    bottom: 0,
+    left: 0,
+    alignItems: 'center',
     justifyContent: 'center',
-    alignItems: 'center',
+    backgroundColor: 'rgba(20, 23, 43, 0.55)',
   },
-  uploadingIcon: {
-    width: 48,
-    height: 48,
-    marginBottom: theme.spacing.sm,
-  },
-  uploadingText: {
-    color: theme.colors.text,
-    fontSize: 16,
-    fontWeight: '600',
-    marginTop: theme.spacing.sm,
-  },
-  uploadedBadge: {
-    backgroundColor: theme.colors.success,
-    borderRadius: theme.borderRadius.md,
-    padding: theme.spacing.md,
-    alignItems: 'center',
-    ...theme.shadows.glow,
-  },
-  uploadedText: {
-    color: theme.colors.textInverse,
-    fontSize: 16,
-    fontWeight: '600',
-  },
-  resultsContainer: {
-    marginTop: theme.spacing.lg,
-  },
-  addButton: {
-    backgroundColor: theme.colors.success,
-    borderRadius: theme.borderRadius.md,
-    padding: theme.spacing.md,
-    alignItems: 'center',
-    marginTop: theme.spacing.sm,
-    ...theme.shadows.glow,
-  },
-  addButtonText: {
-    color: theme.colors.textInverse,
-    fontSize: 16,
-    fontWeight: '600',
-  },
-  loadingContainer: {
-    alignItems: 'center',
-    marginTop: theme.spacing.lg,
-  },
-  loadingIcon: {
-    width: 56,
-    height: 56,
-    marginBottom: theme.spacing.md,
-  },
-  loadingText: {
-    marginTop: theme.spacing.sm,
-    color: theme.colors.textSecondary,
-    fontSize: 16,
+  ground: {
+    flexGrow: 1,
+    paddingTop: 24,
+    paddingBottom: 48,
+    backgroundColor: theme.colors.moss,
   },
 });

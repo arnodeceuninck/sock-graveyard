@@ -5,7 +5,8 @@ import { Platform } from 'react-native';
 export const theme = {
   // Loaded by public/index.html, so only on the web
   fonts: {
-    display: Platform.select({ web: "'Grenze Gotisch', Georgia, serif" }),
+    display: Platform.select({ web: "'Grenze Gotisch', Grenze, Georgia, serif" }),
+    body: Platform.select({ web: 'Grenze, Georgia, serif' }),
   },
 
   // Core Colors - Dark graveyard palette
@@ -26,6 +27,10 @@ export const theme = {
     accentDark: '#7fa36d', // Moss in the shade
     
     // Graveyard colors
+    moss: '#40583f', // The hill that the graves stand on
+    ink: '#241d22', // Lettering on stone and on light buttons
+    rope: '#b9b3a4', // Clothesline
+    peg: '#c79a62', // Clothes pegs
     tombstone: '#454a70', // Dark blue-gray for borders
     mist: 'rgba(163, 199, 143, 0.1)', // Mist
     fog: 'rgba(191, 193, 208, 0.12)', // Fog
@@ -39,8 +44,8 @@ export const theme = {
     info: '#4d9dff', // Info
     
     // Text
-    text: '#e8e8f0', // Primary text
-    textSecondary: '#b8b8cc', // Secondary text
+    text: '#f3f1ea', // Primary text
+    textSecondary: '#bfc1d0', // Secondary text
     textMuted: '#a2a5bb', // Muted text
     textInverse: '#0a0a0f', // Text on light backgrounds
     

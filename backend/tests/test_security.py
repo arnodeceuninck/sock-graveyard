@@ -138,3 +138,22 @@ def test_registration_rules(client, signup):
     for email, password in (("A@example.com", "long enough"), ("b@example.com", "short"),
                             ("not-an-address", "long enough"), ("c@example.com", "x" * 200)):
         assert client.post("/auth/register", json={"email": email, "password": password}).status_code in (400, 422)
+
+
+def test_small_cutout_belongs_to_its_owner_and_goes_with_the_sock(client, signup):
+    from app.config import get_settings
+    from app.routers.singles import background_removal
+
+    alice_tokens, alice = signup("alice@example.com")
+    bob_tokens, _ = signup("bob@example.com")
+    sock = upload(client, alice).json()["id"]
+    background_removal.submit(lambda: None).result()  # wait for the cut-out
+
+    def small(tokens):
+        return client.get(f"/singles/{sock}/image-no-bg", params={"token": tokens["image_token"], "thumbnail": True})
+
+    assert small(alice_tokens).headers["content-type"] == "image/webp"
+    assert small(bob_tokens).status_code == 404
+    left = len(os.listdir(get_settings().upload_dir))
+    client.delete(f"/singles/{sock}", headers=alice)
+    assert left - len(os.listdir(get_settings().upload_dir)) == 3

@@ -106,7 +106,6 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
         visible={!!showTermsModal}
         onAccepted={handleTermsAccepted}
         onLogout={handleLogout}
-        userEmail={user?.email}
       />
     </AuthContext.Provider>
   );

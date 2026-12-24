@@ -1,236 +1,125 @@
-import React, { useState, useEffect } from 'react';
-import {
-  View,
-  Text,
-  StyleSheet,
-  FlatList,
-  ActivityIndicator,
-  TouchableOpacity,
-  Platform,
-} from 'react-native';
-import { Image } from 'react-native';
-import { matchesAPI, socksAPI, getImageToken, getImageTokenSync } from '../services/api';
+import React, { useCallback, useState } from 'react';
+import { FlatList, Image, Pressable, StyleSheet, View, useWindowDimensions } from 'react-native';
+import { useFocusEffect } from '@react-navigation/native';
+import Clothesline from '../components/Clothesline';
+import { Body, Button, Loading, Title, pageEdge } from '../components/ui';
+import { useImageToken } from '../hooks/useImageToken';
+import { matchesAPI } from '../services/api';
 import { Match } from '../types';
-import { theme, GHOST_EMOJIS, SOCK_EMOJIS } from '../theme';
-import { Alert } from '../utils/alert';
+import { theme } from '../theme';
+import { formatDate } from '../utils/dates';
 
 export default function MatchesScreen({ navigation }: any) {
   const [matches, setMatches] = useState<Match[]>([]);
-  const [isLoading, setIsLoading] = useState(true);
-  const [authToken, setAuthToken] = useState<string>('');
+  const [state, setState] = useState<'loading' | 'ready' | 'failed'>('loading');
+  const token = useImageToken();
+  const { width } = useWindowDimensions();
 
-  useEffect(() => {
-    const unsubscribe = navigation.addListener('focus', () => {
-      loadMatches();
-    });
-
-    return unsubscribe;
-  }, [navigation]);
-
-  const loadMatches = async () => {
-    setIsLoading(true);
+  const load = async () => {
     try {
-      // Get auth token for image URLs
-      if (Platform.OS === 'web') {
-        try {
-          const token = getImageTokenSync();
-          setAuthToken(token || '');
-        } catch (e) {
-          console.warn('[MatchesScreen] Could not get token on web');
-        }
-      } else {
-        const token = await getImageToken();
-        setAuthToken(token || '');
-      }
-      
-      const data = await matchesAPI.list();
-      setMatches(data);
-    } catch (error: any) {
-      Alert.alert('Error', 'Failed to load matches');
-    } finally {
-      setIsLoading(false);
+      setMatches(await matchesAPI.list());
+      setState('ready');
+    } catch (error) {
+      console.error('Failed to load reunions:', error);
+      setState((current) => (current === 'ready' ? current : 'failed'));
     }
   };
 
-  const formatDate = (dateString: string) => {
-    const date = new Date(dateString);
-    return date.toLocaleDateString('en-US', {
-      month: 'short',
-      day: 'numeric',
-      year: 'numeric',
-    });
-  };
-
-  const renderMatchItem = ({ item }: { item: Match }) => (
-    <TouchableOpacity
-      style={styles.matchCard}
-      onPress={() => navigation.navigate('MatchDetail', { matchId: item.id })}
-    >
-      <View style={styles.matchImages}>
-        <Image
-          source={{ uri: socksAPI.getImageUrl(item.sock1_id, authToken, true) }}
-          style={styles.sockImage}
-          cachePolicy="memory-disk"
-          contentFit="cover"
-          transition={200}
-        />
-        <View style={styles.heartContainer}>
-          <Image
-            source={require('../../assets/matches.png')}
-            style={styles.matchIconImage}
-            cachePolicy="memory-disk"
-            contentFit="contain"
-          />
-        </View>
-        <Image
-          source={{ uri: socksAPI.getImageUrl(item.sock2_id, authToken, true) }}
-          style={styles.sockImage}
-          cachePolicy="memory-disk"
-          contentFit="cover"
-          transition={200}
-        />
-      </View>
-      <View style={styles.matchInfo}>
-        <Text style={styles.matchTitle}>Soul Mates #{item.user_sequence_id}</Text>
-        <Text style={styles.matchDate}>United {formatDate(item.matched_at)}</Text>
-      </View>
-    </TouchableOpacity>
+  useFocusEffect(
+    useCallback(() => {
+      load();
+    }, [])
   );
 
-  if (isLoading) {
-    return (
-      <View style={styles.centerContainer}>
-        <Image
-          source={require('../../assets/matches.png')}
-          style={styles.loadingIcon}
-        />
-        <ActivityIndicator size="large" color={theme.colors.ghostWhite} />
-        <Text style={styles.loadingText}>Seeking soul mates...</Text>
-      </View>
-    );
+  if (state === 'loading' || token === null) {
+    return <Loading label="Taking in the laundry..." />;
   }
 
-  if (matches.length === 0) {
-    return (
-      <View style={styles.centerContainer}>
-        <Image
-          source={require('../../assets/sad.png')}
-          style={styles.emptyImage}
-        />
-        <Text style={styles.emptyTitle}>No Reunions Yet</Text>
-        <Text style={styles.emptyText}>
-          When lost souls find their match, they'll rest here in eternal peace.
-        </Text>
-      </View>
-    );
-  }
+  const edge = pageEdge(width);
+  const columns = width >= 1000 ? 3 : width >= 720 ? 2 : 1;
+  const cell = (width - edge * 2) / columns;
+
+  const header = (
+    <View style={[styles.header, { paddingHorizontal: edge }]}>
+      <Title>{state === 'failed' ? 'The line is tangled' : matches.length ? 'Together again' : 'No reunions yet'}</Title>
+      <Body style={styles.intro}>
+        {state === 'failed'
+          ? 'Your pairs could not be loaded. Try again in a moment.'
+          : matches.length
+          ? `${matches.length} ${matches.length === 1 ? 'pair' : 'pairs'} made it back to the drawer.`
+          : 'When a buried sock finds its other half, the two of them hang here.'}
+      </Body>
+      {state === 'failed' && <Button label="Try again" onPress={load} />}
+      {state === 'ready' && matches.length === 0 && (
+        <>
+          <Button label="Bury a sock" onPress={() => navigation.navigate('Upload')} />
+          <Image source={require('../../assets/landing/reunite.webp')} style={styles.empty} resizeMode="contain" />
+        </>
+      )}
+    </View>
+  );
 
   return (
-    <View style={styles.container}>
-      <FlatList
-        data={matches}
-        renderItem={renderMatchItem}
-        keyExtractor={(item) => item.id.toString()}
-        contentContainerStyle={styles.listContent}
-      />
-    </View>
+    <FlatList
+      style={styles.page}
+      data={matches}
+      key={columns}
+      numColumns={columns}
+      keyExtractor={(match) => String(match.id)}
+      ListHeaderComponent={header}
+      contentContainerStyle={styles.list}
+      columnWrapperStyle={columns > 1 ? { paddingHorizontal: edge } : undefined}
+      renderItem={({ item }) => (
+        <Pressable
+          accessibilityRole="link"
+          accessibilityLabel={`Pair ${item.user_sequence_id}, reunited on ${formatDate(item.matched_at)}`}
+          onPress={() => navigation.navigate('MatchDetail', { matchId: item.id })}
+          style={({ hovered, pressed }: any) => [styles.pair, { width: columns > 1 ? cell : width }, (hovered || pressed) && styles.active]}
+        >
+          <Clothesline sockIds={[item.sock1_id, item.sock2_id]} token={token} size={Math.min(130, cell / 2 - 24)} />
+          <Body style={styles.name}>Pair {item.user_sequence_id}</Body>
+          <Body style={styles.date}>Reunited on {formatDate(item.matched_at)}</Body>
+        </Pressable>
+      )}
+    />
   );
 }
 
 const styles = StyleSheet.create({
-  container: {
+  page: {
     flex: 1,
     backgroundColor: theme.colors.background,
   },
-  centerContainer: {
-    flex: 1,
-    justifyContent: 'center',
-    alignItems: 'center',
-    backgroundColor: theme.colors.background,
-    padding: theme.spacing.lg,
+  list: {
+    paddingBottom: 32,
   },
-  loadingIcon: {
-    width: 72,
-    height: 72,
-    marginBottom: theme.spacing.md,
+  header: {
+    paddingTop: 24,
+    paddingBottom: 28,
   },
-  loadingText: {
-    marginTop: theme.spacing.md,
-    color: theme.colors.textSecondary,
-    fontSize: 16,
+  intro: {
+    marginTop: 8,
+    marginBottom: 12,
   },
-  emptyIcon: {
-    fontSize: 96,
-    marginBottom: theme.spacing.lg,
+  empty: {
+    width: 220,
+    height: 250,
+    marginTop: 36,
   },
-  emptyImage: {
-    width: 150,
-    height: 150,
-    marginBottom: theme.spacing.lg,
+  pair: {
+    paddingBottom: 40,
   },
-  emptyTitle: {
-    ...theme.typography.h2,
+  active: {
+    opacity: 0.8,
+  },
+  name: {
+    marginTop: 12,
+    textAlign: 'center',
+    fontWeight: '600',
+    fontSize: 21,
     color: theme.colors.text,
-    marginBottom: theme.spacing.sm,
+  },
+  date: {
     textAlign: 'center',
-  },
-  emptyText: {
-    fontSize: 16,
-    color: theme.colors.textSecondary,
-    textAlign: 'center',
-    lineHeight: 22,
-    fontStyle: 'italic',
-  },
-  listContent: {
-    padding: theme.spacing.md,
-  },
-  matchCard: {
-    backgroundColor: theme.colors.surface,
-    borderRadius: theme.borderRadius.lg,
-    padding: theme.spacing.lg,
-    marginBottom: theme.spacing.md,
-    borderWidth: 1,
-    borderColor: theme.colors.ghostWhite,
-    ...theme.shadows.large,
-    shadowColor: theme.colors.ghostWhite,
-  },
-  matchImages: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'center',
-    marginBottom: theme.spacing.md,
-  },
-  sockImage: {
-    width: 120,
-    height: 120,
-    borderRadius: theme.borderRadius.md,
-    backgroundColor: theme.colors.surfaceLight,
-    borderWidth: 2,
-    borderColor: theme.colors.tombstone,
-  },
-  heartContainer: {
-    marginHorizontal: theme.spacing.md,
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  matchIconImage: {
-    width: 40,
-    height: 40,
-  },
-  matchInfo: {
-    alignItems: 'center',
-  },
-  matchTitle: {
-    ...theme.typography.h3,
-    color: theme.colors.ghostWhite,
-    marginBottom: theme.spacing.xs,
-    textShadowColor: 'rgba(240, 240, 255, 0.3)',
-    textShadowOffset: { width: 0, height: 0 },
-    textShadowRadius: 10,
-  },
-  matchDate: {
-    fontSize: 14,
-    color: theme.colors.textSecondary,
-    fontStyle: 'italic',
   },
 });

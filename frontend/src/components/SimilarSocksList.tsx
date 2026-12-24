@@ -1,179 +1,88 @@
 import React, { useState } from 'react';
-import {
-  View,
-  Text,
-  TouchableOpacity,
-  StyleSheet,
-  FlatList,
-  useWindowDimensions,
-  Modal,
-} from 'react-native';
-import { Image } from 'react-native';
-import { socksAPI, matchesAPI } from '../services/api';
+import { Modal, Pressable, StyleSheet, View, useWindowDimensions } from 'react-native';
+import Clothesline from './Clothesline';
+import { Body, Button, SockPicture, Stone, TextButton, Title, alcoveSize, pageEdge } from './ui';
+import { matchesAPI, socksAPI } from '../services/api';
 import { SockMatch } from '../types';
-import { theme, SOCK_EMOJIS, GHOST_EMOJIS } from '../theme';
+import { theme } from '../theme';
 import { Alert } from '../utils/alert';
 
 interface SimilarSocksListProps {
   matches: SockMatch[];
+  sourceSockId: number; // the sock whose other half we're looking for
+  token: string;
   onSockPress: (sockId: number) => void;
-  showNoMatchMessage?: boolean;
-  sourceSockId?: number; // The original sock we're finding matches for
-  onMatchCreated?: (matchId: number) => void; // Callback when a match is created
-  authToken?: string; // Auth token for image URLs
+  onMatchCreated: (matchId: number) => void;
 }
 
-export default function SimilarSocksList({ 
-  matches, 
-  onSockPress,
-  showNoMatchMessage = true,
-  sourceSockId,
-  onMatchCreated,
-  authToken = '',
-}: SimilarSocksListProps) {
+/** The buried socks that look most like this one, on their own patch of the hill */
+export default function SimilarSocksList({ matches, sourceSockId, token, onSockPress, onMatchCreated }: SimilarSocksListProps) {
   const { width } = useWindowDimensions();
-  const [showMatchModal, setShowMatchModal] = useState(false);
-  const [selectedSockId, setSelectedSockId] = useState<number | null>(null);
-  const [isCreatingMatch, setIsCreatingMatch] = useState(false);
-  
-  // Calculate number of columns based on screen width
-  const numColumns = Math.max(2, Math.min(6, Math.floor(width / 320)));
-  
-  if (matches.length === 0 && !showNoMatchMessage) {
-    return null;
-  }
+  const [candidate, setCandidate] = useState<number | null>(null);
+  const [isSaving, setIsSaving] = useState(false);
 
-  const handleSockPress = (sockId: number) => {
-    if (sourceSockId) {
-      // Show match confirmation modal
-      setSelectedSockId(sockId);
-      setShowMatchModal(true);
-    } else {
-      // Just navigate to sock detail
-      onSockPress(sockId);
-    }
-  };
+  const available = width - pageEdge(width) * 2;
+  const columns = Math.min(5, Math.max(3, Math.floor(available / 180)));
+  const gap = width < 720 ? 8 : 20;
+  const stone = Math.floor((available - gap * (columns - 1)) / columns);
 
-  const handleConfirmMatch = async () => {
-    if (!sourceSockId || !selectedSockId) return;
-
-    setIsCreatingMatch(true);
+  const reunite = async () => {
+    if (!candidate) return;
+    setIsSaving(true);
     try {
-      const match = await matchesAPI.create({
-        sock1_id: sourceSockId,
-        sock2_id: selectedSockId,
-      });
-      
-      setShowMatchModal(false);
-      
-      if (onMatchCreated) {
-        onMatchCreated(match.id);
-      }
+      const match = await matchesAPI.create({ sock1_id: sourceSockId, sock2_id: candidate });
+      setCandidate(null);
+      onMatchCreated(match.id);
     } catch (error: any) {
-      Alert.alert('Error', error.response?.data?.detail || 'Failed to create match');
+      Alert.alert('Could not reunite them', error.response?.data?.detail || 'Try again in a moment.');
     } finally {
-      setIsCreatingMatch(false);
+      setIsSaving(false);
     }
-  };
-
-  const handleViewDetails = () => {
-    if (!selectedSockId) return;
-    setShowMatchModal(false);
-    onSockPress(selectedSockId);
-  };
-
-  const renderMatchItem = ({ item }: { item: SockMatch }) => {
-    // Calculate card width to fit columns with proper spacing
-    const cardWidth = (width - 40) / numColumns - 20; // Subtract padding and margins
-    
-    return (
-      <TouchableOpacity
-        style={[styles.matchCard, { width: cardWidth }]}
-        onPress={() => handleSockPress(item.sock_id)}
-      >
-        <Image
-          source={{
-            uri: socksAPI.getImageUrl(item.sock_id, authToken, true),
-          }}
-          style={styles.matchImage}
-          cachePolicy="memory-disk"
-          contentFit="cover"
-          transition={150}
-          placeholder={require('../../assets/icon.png')}
-        />
-        <Text style={styles.matchSimilarity}>
-          {(item.similarity * 100).toFixed(0)}% match
-        </Text>
-      </TouchableOpacity>
-    );
   };
 
   return (
-    <View style={styles.container}>
-      <Text style={styles.title}>
-        {matches.length > 0 ? 'Soul Mates Found' : 'No Soul Mates Found'}
-      </Text>
+    <View>
+      <Title small>Is one of these its other half?</Title>
+      <Body style={styles.hint}>The closest lookalikes come first. Pick one to compare them.</Body>
 
-      {matches.length > 0 ? (
-        <FlatList
-          data={matches}
-          renderItem={renderMatchItem}
-          keyExtractor={(item, index) => item?.sock_id?.toString() || index.toString()}
-          key={numColumns}
-          numColumns={numColumns}
-          contentContainerStyle={styles.matchList}
-          columnWrapperStyle={styles.columnWrapper}
-          scrollEnabled={false}
-        />
-      ) : (
-        showNoMatchMessage && (
-          <Text style={styles.noMatchText}>
-            This sock doesn't match any in your collection.
-          </Text>
-        )
-      )}
+      <View style={[styles.graves, { columnGap: gap }]}>
+        {matches.map((item) => (
+          <Pressable
+            key={item.sock_id}
+            accessibilityRole="button"
+            accessibilityLabel={`Compare with a buried sock, ${Math.round(item.similarity * 100)}% alike`}
+            onPress={() => setCandidate(item.sock_id)}
+            style={({ hovered, pressed }: any) => (hovered || pressed) && styles.raised}
+          >
+            <Stone width={stone} inscription={`${Math.round(item.similarity * 100)}% alike`}>
+              <SockPicture
+                cutout={socksAPI.getCutoutUrl(item.sock_id, token)}
+                photo={socksAPI.getImageUrl(item.sock_id, token, true)}
+                {...alcoveSize(stone)}
+              />
+            </Stone>
+          </Pressable>
+        ))}
+      </View>
 
-      {/* Match Confirmation Modal */}
-      <Modal
-        visible={showMatchModal}
-        transparent={true}
-        animationType="fade"
-        onRequestClose={() => setShowMatchModal(false)}
-      >
-        <View style={styles.modalOverlay}>
-          <View style={styles.modalContent}>
-            <Text style={styles.modalTitle}>Match Socks?</Text>
-            <Text style={styles.modalMessage}>
-              Are you sure you want to mark these socks as a match?
-            </Text>
-            
-            <View style={styles.modalButtons}>
-              <TouchableOpacity
-                style={[styles.modalButton, styles.cancelButton]}
-                onPress={() => setShowMatchModal(false)}
-                disabled={isCreatingMatch}
-              >
-                <Text style={styles.cancelButtonText}>Cancel</Text>
-              </TouchableOpacity>
-              
-              <TouchableOpacity
-                style={[styles.modalButton, styles.confirmButton]}
-                onPress={handleConfirmMatch}
-                disabled={isCreatingMatch}
-              >
-                <Text style={styles.confirmButtonText}>
-                  {isCreatingMatch ? 'Uniting...' : 'Reunite'}
-                </Text>
-              </TouchableOpacity>
+      <Modal visible={candidate !== null} transparent animationType="fade" onRequestClose={() => setCandidate(null)}>
+        <View style={styles.overlay}>
+          <View style={styles.panel}>
+            {candidate !== null && <Clothesline sockIds={[sourceSockId, candidate]} token={token} size={130} />}
+            <Title small style={styles.question}>Do these belong together?</Title>
+            <View style={styles.choices}>
+              <Button label={isSaving ? 'Reuniting...' : 'Reunite them'} onPress={reunite} disabled={isSaving} />
+              <Button label="Not a pair" kind="outline" onPress={() => setCandidate(null)} disabled={isSaving} />
             </View>
-
-            <TouchableOpacity
-              style={styles.viewDetailsButton}
-              onPress={handleViewDetails}
-              disabled={isCreatingMatch}
-            >
-              <Text style={styles.viewDetailsButtonText}>View Sock Details</Text>
-            </TouchableOpacity>
+            <TextButton
+              label="Visit the buried one first"
+              disabled={isSaving}
+              onPress={() => {
+                const sockId = candidate!;
+                setCandidate(null);
+                onSockPress(sockId);
+              }}
+            />
           </View>
         </View>
       </Modal>
@@ -182,130 +91,41 @@ export default function SimilarSocksList({
 }
 
 const styles = StyleSheet.create({
-  container: {
-    marginTop: theme.spacing.lg,
+  hint: {
+    marginTop: 4,
+    marginBottom: 20,
+    color: theme.colors.text,
   },
-  titleContainer: {
+  graves: {
     flexDirection: 'row',
+    flexWrap: 'wrap',
+    rowGap: 20,
+  },
+  raised: {
+    transform: [{ translateY: -4 }],
+  },
+  overlay: {
+    flex: 1,
     alignItems: 'center',
-    marginBottom: theme.spacing.md,
-    gap: theme.spacing.sm,
+    justifyContent: 'center',
+    padding: 20,
+    backgroundColor: 'rgba(14, 16, 30, 0.88)',
   },
-  titleEmoji: {
-    fontSize: 28,
-  },
-  title: {
-    ...theme.typography.h3,
-    color: theme.colors.accent,
-  },
-  matchList: {
-    padding: theme.spacing.sm,
-  },
-  columnWrapper: {
-    justifyContent: 'space-evenly',
-  },
-  matchCard: {
-    margin: theme.spacing.sm,
-    alignItems: 'center',
-    backgroundColor: theme.colors.surface,
-    borderRadius: theme.borderRadius.md,
-    padding: theme.spacing.sm,
-    borderWidth: 1,
-    borderColor: theme.colors.tombstone,
-    ...theme.shadows.medium,
-  },
-  matchImage: {
+  panel: {
     width: '100%',
-    aspectRatio: 1,
-    borderRadius: theme.borderRadius.sm,
-    marginBottom: theme.spacing.sm,
+    maxWidth: 440,
+    padding: 28,
+    borderRadius: 4,
     backgroundColor: theme.colors.surfaceLight,
   },
-  matchSimilarity: {
-    fontSize: 12,
-    color: theme.colors.accent,
-    fontWeight: '600',
+  question: {
+    marginTop: 20,
+    marginBottom: 16,
   },
-  noMatchText: {
-    fontSize: 14,
-    color: theme.colors.textSecondary,
-    textAlign: 'center',
-    marginBottom: theme.spacing.md,
-    fontStyle: 'italic',
-  },
-  modalOverlay: {
-    flex: 1,
-    backgroundColor: 'rgba(0, 0, 0, 0.85)',
-    justifyContent: 'center',
-    alignItems: 'center',
-  },
-  modalContent: {
-    backgroundColor: theme.colors.surface,
-    borderRadius: theme.borderRadius.lg,
-    padding: theme.spacing.xl,
-    width: '80%',
-    maxWidth: 400,
-    borderWidth: 2,
-    borderColor: theme.colors.primary,
-    ...theme.shadows.large,
-  },
-  modalTitle: {
-    ...theme.typography.h2,
-    marginBottom: theme.spacing.sm,
-    color: theme.colors.primary,
-    textAlign: 'center',
-  },
-  modalMessage: {
-    fontSize: 16,
-    color: theme.colors.textSecondary,
-    marginBottom: theme.spacing.lg,
-    lineHeight: 22,
-    textAlign: 'center',
-    fontStyle: 'italic',
-  },
-  modalButtons: {
+  choices: {
     flexDirection: 'row',
-    justifyContent: 'space-between',
-    gap: theme.spacing.sm,
-  },
-  modalButton: {
-    flex: 1,
-    paddingVertical: theme.spacing.md,
-    paddingHorizontal: theme.spacing.lg,
-    borderRadius: theme.borderRadius.md,
-    alignItems: 'center',
-  },
-  cancelButton: {
-    backgroundColor: theme.colors.tombstone,
-  },
-  cancelButtonText: {
-    color: theme.colors.text,
-    fontSize: 16,
-    fontWeight: '600',
-  },
-  confirmButton: {
-    backgroundColor: theme.colors.primary,
-    ...theme.shadows.medium,
-  },
-  confirmButtonText: {
-    color: theme.colors.textInverse,
-    fontSize: 16,
-    fontWeight: '600',
-  },
-  viewDetailsButton: {
-    backgroundColor: 'transparent',
-    borderWidth: 1,
-    borderColor: theme.colors.primary,
-    marginTop: theme.spacing.md,
-    width: '100%',
-    paddingVertical: theme.spacing.sm,
-    paddingHorizontal: theme.spacing.lg,
-    borderRadius: theme.borderRadius.md,
-    alignItems: 'center',
-  },
-  viewDetailsButtonText: {
-    color: theme.colors.primary,
-    fontSize: 14,
-    fontWeight: '500',
+    flexWrap: 'wrap',
+    gap: 12,
+    marginBottom: 8,
   },
 });

@@ -1,218 +1,102 @@
 import React, { useState } from 'react';
-import {
-  View,
-  Text,
-  TouchableOpacity,
-  StyleSheet,
-  Modal,
-  ScrollView,
-} from 'react-native';
+import { Modal, StyleSheet, View } from 'react-native';
+import Checkbox from './Checkbox';
+import { Body, Button, TextButton, Title } from './ui';
+import PrivacyPolicyScreen from '../screens/PrivacyPolicyScreen';
+import TermsScreen from '../screens/TermsScreen';
+import { authAPI } from '../services/api';
 import { theme } from '../theme';
 import { Alert } from '../utils/alert';
-import { authAPI } from '../services/api';
 
 interface TermsAcceptanceModalProps {
   visible: boolean;
   onAccepted: () => void;
   onLogout: () => void;
-  userEmail?: string;
 }
 
-export default function TermsAcceptanceModal({
-  visible,
-  onAccepted,
-  onLogout,
-  userEmail,
-}: TermsAcceptanceModalProps) {
-  const [agreedToTerms, setAgreedToTerms] = useState(false);
-  const [agreedToPrivacy, setAgreedToPrivacy] = useState(false);
+/** Shown once after signing up with Google, and whenever an account hasn't accepted the terms yet */
+export default function TermsAcceptanceModal({ visible, onAccepted, onLogout }: TermsAcceptanceModalProps) {
+  const [agreed, setAgreed] = useState(false);
+  const [reading, setReading] = useState<'terms' | 'privacy' | null>(null);
   const [isLoading, setIsLoading] = useState(false);
 
   const handleAccept = async () => {
-    if (!agreedToTerms || !agreedToPrivacy) {
-      Alert.alert('Error', 'Please agree to both the Terms of Service and Privacy Policy to continue');
-      return;
-    }
-
     setIsLoading(true);
     try {
-      // Call backend to record acceptance
       await authAPI.acceptTermsForCurrentUser();
-      
-      // Reset checkboxes
-      setAgreedToTerms(false);
-      setAgreedToPrivacy(false);
-      
-      // Notify parent that terms were accepted
+      setAgreed(false);
       onAccepted();
     } catch (error: any) {
-      Alert.alert('Error', error.response?.data?.detail || 'Failed to save acceptance');
+      Alert.alert('Could not save that', 'Check your connection and try again.');
     } finally {
       setIsLoading(false);
     }
   };
 
   return (
-    <Modal
-      visible={visible}
-      transparent
-      animationType="slide"
-      onRequestClose={() => {}} // Prevent closing - force user to decide
-    >
-      <View style={styles.modalOverlay}>
-        <View style={styles.modalContent}>
-          <Text style={styles.modalTitle}>Welcome to Sock Graveyard!</Text>
-          <Text style={styles.modalSubtitle}>
-            Before you continue, please accept our legal terms:
-          </Text>
-
-          <ScrollView style={styles.checkboxContainer}>
-            <TouchableOpacity
-              style={styles.checkboxRow}
-              onPress={() => setAgreedToTerms(!agreedToTerms)}
-            >
-              <View style={[styles.checkboxBox, agreedToTerms && styles.checkboxChecked]}>
-                {agreedToTerms && <Text style={styles.checkboxMark}>✓</Text>}
-              </View>
-              <Text style={styles.checkboxText}>
-                I agree to the{' '}
-                <Text style={styles.linkTextInline}>
-                  Terms of Service
-                </Text>
-              </Text>
-            </TouchableOpacity>
-
-            <TouchableOpacity
-              style={styles.checkboxRow}
-              onPress={() => setAgreedToPrivacy(!agreedToPrivacy)}
-            >
-              <View style={[styles.checkboxBox, agreedToPrivacy && styles.checkboxChecked]}>
-                {agreedToPrivacy && <Text style={styles.checkboxMark}>✓</Text>}
-              </View>
-              <Text style={styles.checkboxText}>
-                I agree to the{' '}
-                <Text style={styles.linkTextInline}>
-                  Privacy Policy
-                </Text>
-              </Text>
-            </TouchableOpacity>
-          </ScrollView>
-
-          <TouchableOpacity
-            style={[
-              styles.button,
-              (!agreedToTerms || !agreedToPrivacy || isLoading) && styles.buttonDisabled
-            ]}
-            onPress={handleAccept}
-            disabled={!agreedToTerms || !agreedToPrivacy || isLoading}
-          >
-            <Text style={styles.buttonText}>
-              {isLoading ? 'Saving...' : 'Accept & Continue'}
-            </Text>
-          </TouchableOpacity>
-
-          <TouchableOpacity
-            style={styles.logoutButton}
-            onPress={onLogout}
-            disabled={isLoading}
-          >
-            <Text style={styles.logoutButtonText}>Log Out</Text>
-          </TouchableOpacity>
-        </View>
+    <Modal visible={visible} transparent animationType="fade" onRequestClose={() => setReading(null)}>
+      <View style={styles.overlay}>
+        {reading ? (
+          <View style={styles.document}>
+            <View style={styles.documentBar}>
+              <TextButton label="Back" onPress={() => setReading(null)} />
+            </View>
+            {reading === 'terms' ? <TermsScreen /> : <PrivacyPolicyScreen />}
+          </View>
+        ) : (
+          <View style={styles.panel}>
+            <Title small>Before the first burial</Title>
+            <Checkbox checked={agreed} onChange={setAgreed} label="I agree to the Terms of Service and Privacy Policy">
+              I agree to the{' '}
+              <Body style={styles.link} onPress={() => setReading('terms')}>Terms of Service</Body> and{' '}
+              <Body style={styles.link} onPress={() => setReading('privacy')}>Privacy Policy</Body>
+            </Checkbox>
+            <Button
+              label={isLoading ? 'Saving...' : 'Open my graveyard'}
+              onPress={handleAccept}
+              disabled={!agreed || isLoading}
+              style={styles.accept}
+            />
+            <TextButton label="Log out" onPress={onLogout} disabled={isLoading} />
+          </View>
+        )}
       </View>
     </Modal>
   );
 }
 
 const styles = StyleSheet.create({
-  modalOverlay: {
+  overlay: {
     flex: 1,
-    backgroundColor: 'rgba(0, 0, 0, 0.8)',
-    justifyContent: 'center',
     alignItems: 'center',
+    justifyContent: 'center',
     padding: 20,
+    backgroundColor: 'rgba(14, 16, 30, 0.88)',
   },
-  modalContent: {
-    backgroundColor: theme.colors.background,
-    borderRadius: 16,
-    padding: 24,
+  panel: {
     width: '100%',
-    maxWidth: 400,
-    maxHeight: '80%',
-    borderWidth: 2,
-    borderColor: theme.colors.primary,
-  },
-  modalTitle: {
-    fontSize: 24,
-    fontWeight: 'bold',
-    color: theme.colors.text,
-    marginBottom: 8,
-    textAlign: 'center',
-  },
-  modalSubtitle: {
-    fontSize: 16,
-    color: theme.colors.textSecondary,
-    marginBottom: 20,
-    textAlign: 'center',
-  },
-  checkboxContainer: {
-    marginBottom: 20,
-  },
-  checkboxRow: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    marginBottom: 16,
-  },
-  checkboxBox: {
-    width: 24,
-    height: 24,
-    borderWidth: 2,
-    borderColor: theme.colors.textSecondary,
+    maxWidth: 440,
+    padding: 28,
     borderRadius: 4,
-    marginRight: 12,
-    justifyContent: 'center',
-    alignItems: 'center',
+    backgroundColor: theme.colors.surfaceLight,
   },
-  checkboxChecked: {
-    backgroundColor: theme.colors.primary,
-    borderColor: theme.colors.primary,
+  accept: {
+    alignSelf: 'stretch',
+    marginTop: 8,
+    marginBottom: 8,
   },
-  checkboxMark: {
-    color: 'white',
-    fontSize: 16,
-    fontWeight: 'bold',
-  },
-  checkboxText: {
+  document: {
     flex: 1,
-    fontSize: 14,
-    color: theme.colors.text,
+    width: '100%',
+    maxWidth: 760,
+    backgroundColor: theme.colors.background,
   },
-  linkTextInline: {
+  documentBar: {
+    paddingHorizontal: 20,
+    paddingVertical: 6,
+  },
+  link: {
     color: theme.colors.primary,
     textDecorationLine: 'underline',
-  },
-  button: {
-    backgroundColor: theme.colors.primary,
-    padding: 16,
-    borderRadius: 8,
-    alignItems: 'center',
-    marginBottom: 12,
-  },
-  buttonDisabled: {
-    backgroundColor: theme.colors.textSecondary,
-    opacity: 0.5,
-  },
-  buttonText: {
-    color: 'white',
-    fontSize: 16,
-    fontWeight: 'bold',
-  },
-  logoutButton: {
-    padding: 12,
-    alignItems: 'center',
-  },
-  logoutButtonText: {
-    color: theme.colors.textSecondary,
-    fontSize: 14,
   },
 });
